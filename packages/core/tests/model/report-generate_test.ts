@@ -19,6 +19,7 @@ import {
   contentFactories,
   registerContentFactory,
   type ReportContent,
+  type ReportFormatContext,
 } from "../../src/model/report-content.ts";
 import { XMLElement, } from "../../src/xml/xml-element.ts";
 
@@ -115,6 +116,43 @@ describe("Report geração (14.11)", () => {
       r.typeSpec = "taskreport" as never;
       r.set("formats", ["html",],);
       assertEquals(r.generate(), 0,);
+    });
+
+    it("passa contexto imutável de fuso sem mutar o estado global", () => {
+      let intermediateContext: ReportFormatContext | undefined;
+      let outputContext: ReportFormatContext | undefined;
+      registerContentFactory("taskreport", () =>
+        fakeContent({
+          generateIntermediateFormat(context: ReportFormatContext,) {
+            intermediateContext = context;
+          },
+          to_csv(context: ReportFormatContext,) {
+            outputContext = context;
+            return [["value",],];
+          },
+        },),);
+      const r = newReport();
+      r.typeSpec = "taskreport" as never;
+      r.force("timezone", "America/New_York",);
+
+      assertEquals(r.generate(["csv",],), 0,);
+      assertEquals(intermediateContext?.timeZone, "America/New_York",);
+      assertEquals(outputContext, intermediateContext,);
+      assertEquals(Object.isFrozen(intermediateContext,), true,);
+    });
+
+    it("não vaza o fuso do relatório quando a geração falha", () => {
+      registerContentFactory("taskreport", () =>
+        fakeContent({
+          to_csv() {
+            throw new Error("render failed",);
+          },
+        },),);
+      const r = newReport();
+      r.typeSpec = "taskreport" as never;
+      r.force("timezone", "America/New_York",);
+
+      assertThrows(() => r.generate(["csv",],), Error, "render failed",);
     });
 
     it("html grava output e outputFileName com sufixo .html", () => {

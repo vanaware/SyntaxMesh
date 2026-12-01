@@ -17,8 +17,8 @@
  * Divergências de **texto** normalizadas dos dois lados:
  *
  *  1. `@@DATE@@` — `ts_res_end_delta` interpola o fim esperado; o Ruby usa
- *     `TjTime#to_s` sem formato (`2026-02-10-00:00-+0000`) e o port usa
- *     `toString()` (`2026-02-10`).
+ *     `to_s` sem formato (`2026-02-10-00:00-+0000`) e o port usa
+ *     a data ISO (`2026-02-10`).
  *  2. `4.0d` → `4d` — `Float#to_s` do Ruby sempre carrega o `.0`; em JS o
  *     número não carrega. Os valores em si já são verificados no snapshot
  *     das folhas.
@@ -31,7 +31,11 @@ import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  parseTjDate,
+} from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { TimeSheet, } from "../../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../../src/timesheet/time-sheet-record.ts";
@@ -91,7 +95,7 @@ interface GoldenCase {
   expected: { messages: MessageSnapshot[]; sheets: SheetSnapshot[] };
 }
 
-// Ruby: `2026-02-10-00:00-+0000` (TjTime#to_s sem formato); port: `2026-02-10`.
+// Ruby: `2026-02-10-00:00-+0000` (to_s sem formato); port: `2026-02-10`.
 const DATE_RE = /\d{4}-\d{2}-\d{2}(?:-\d{2}:\d{2}-[+-]\d{4})?/g;
 const FLOAT_RE = /(\d+)\.0(?=\D|$)/g;
 
@@ -109,7 +113,7 @@ function buildStatus(
 ): JournalEntry {
   const entry = new JournalEntry(
     f.project.journal,
-    sheet.interval.end,
+    instantToZonedDateTime(sheet.interval.end, "UTC",),
     spec.headline ?? "",
     property ?? sheet.resource,
   );
@@ -124,8 +128,8 @@ function buildSheet(f: TsFixture, spec: SheetSpec,): TimeSheet {
   const resource = f.project.resource(spec.resource,);
   assert(resource !== null, `recurso ausente: ${spec.resource}`,);
   const interval = new TimeInterval(
-    TjTime.fromString(spec.start,),
-    TjTime.fromString(spec.end,),
+    parseTjDate(spec.start, "UTC",).toInstant(),
+    parseTjDate(spec.end, "UTC",).toInstant(),
   );
   const sheet = new TimeSheet(resource, interval, spec.scenarioIdx ?? 0,);
 
@@ -143,7 +147,7 @@ function buildSheet(f: TsFixture, spec: SheetSpec,): TimeSheet {
       record.remaining = sheet.daysToSlots(rec.remainingDays,);
     }
     if (rec.expectedEnd !== undefined) {
-      record.expectedEnd = TjTime.fromString(rec.expectedEnd,);
+      record.expectedEnd = parseTjDate(rec.expectedEnd, "UTC",);
     }
     if (rec.status !== undefined) {
       record.status = buildStatus(
@@ -161,15 +165,20 @@ function buildSheet(f: TsFixture, spec: SheetSpec,): TimeSheet {
 function snapshot(sheet: TimeSheet,): SheetSnapshot {
   return {
     resource: sheet.resource.id,
-    start: sheet.interval.start.toString(),
-    end: sheet.interval.end.toString(),
+    start: instantToZonedDateTime(sheet.interval.start, "UTC",).toPlainDate()
+      .toString(),
+    end: instantToZonedDateTime(sheet.interval.end, "UTC",).toPlainDate()
+      .toString(),
     percentageUsed: sheet.percentageUsed,
     totalSlots: sheet.records.reduce((sum, r,) => sum + (r.work ?? 0), 0,),
     records: sheet.records.map((r,) => ({
       task: r.task instanceof Task ? r.task.fullId : (r.task as string | null),
       work: r.work,
       remaining: r.remaining,
-      expectedEnd: r.expectedEnd === null ? null : r.expectedEnd.toString(),
+      expectedEnd: r.expectedEnd === null ? null : formatTemporal(
+        r.expectedEnd,
+        "%Y-%m-%d",
+      ),
       status: r.status === null ? null : {
         alertLevel: r.status.alertLevel,
         headline: r.status.headline,

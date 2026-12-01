@@ -33,12 +33,12 @@ import { RdoReport, } from "../../src/reports/rdo-report.ts";
 // Efeito colateral: registra as fábricas de conteúdo (TaskListRE, ...), sem as
 // quais `[[report:]]` (14C.5.11) não consegue instanciar o relatório embutido.
 import "../../src/reports/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import type { RichTextIntermediate, } from "../../src/richtext/rich-text-intermediate.ts";
 import type { AlertLevelDefinition, } from "../../src/model/alert-levels.ts";
 import { MspXmlRE, } from "../../src/reports/msp-xml-re.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 const FIXTURE = "14c-rdo-budget";
 
@@ -234,8 +234,8 @@ function snapshotRdo() {
     const report = project.reports.get("rdo",) as Report;
     report.force("groupby", groupby,);
     if (groupby === "material") {
-      report.force("start", TjTime.fromString("2026-01-01",),);
-      report.force("end", TjTime.fromString("2026-12-31",),);
+      report.force("start", parseTjDate("2026-01-01", "UTC",),);
+      report.force("end", parseTjDate("2026-12-31", "UTC",),);
     }
     project.reportContexts.push(new ReportContext(project, report,),);
     const re = new RdoReport(report,);

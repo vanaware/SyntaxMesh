@@ -1,176 +1,181 @@
 /**
- * `time/timezone.ts` — partes locais por fuso (24.6.3).
+ * Temporal contract for timezone local parts, offsets, and formatting.
  *
- * O caso da meia-noite é regressão de **multi-runtime**: o ICU do Node mapeia
- * `hour12: false` para o ciclo `h24` (meia-noite = 24), o que fazia
- * `TjTime.fromParts` lançar `Hour 24 out of range` só no bundle Node — o Deno
- * devolvia 0. `getLocalParts` usa `hourCycle: "h23"`.
- *
- * @see docs/syntaxmesh/fases/fase-24-cli-tarefas.md (24.6.3)
+ * Every instant is explicit; none of these tests constructs a host-local Date
+ * or depends on the machine's timezone.
  */
 import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, } from "@std/assert";
+import { type Instant, temporal, } from "../../src/time/temporal.ts";
 import {
+  formatTimezoneOffset,
   getLocalParts,
   getOffsetSeconds,
   getTimeZoneAbbr,
 } from "../../src/time/timezone.ts";
 
-/** Segundos desde a época de uma data UTC. */
-function utc(year: number, month: number, day: number, hour = 0,): number {
-  return Date.UTC(year, month - 1, day, hour,) / 1000;
+function at(value: string,): Instant {
+  return temporal.Instant.from(value,);
 }
 
-describe("getLocalParts (24.6.3)", () => {
-  it("meia-noite é hora 0, nunca 24", () => {
-    const parts = getLocalParts(utc(2024, 6, 1,), "UTC",);
-    assertEquals(parts.year, 2024,);
-    assertEquals(parts.month, 6,);
-    assertEquals(parts.day, 1,);
-    assertEquals(parts.hour, 0,);
-    assertEquals(parts.minute, 0,);
-    assertEquals(parts.second, 0,);
+describe("Temporal local parts", () => {
+  it("uses hour 0 for midnight", () => {
+    const parts = getLocalParts(at("2024-06-01T00:00:00Z",), "UTC",);
+
+    assertEquals(parts, {
+      year: 2024,
+      month: 6,
+      day: 1,
+      hour: 0,
+      minute: 0,
+      second: 0,
+      weekday: 6,
+    },);
   });
 
-  it("nenhuma hora do dia sai do intervalo 0..23", () => {
+  it("keeps every hour in the 0..23 range across zones", () => {
+    const start = at("2024-06-01T00:00:00Z",);
     const zones = ["UTC", "America/New_York", "Europe/Berlin", "Asia/Tokyo",];
+
     for (const zone of zones) {
       for (let hour = 0; hour < 24; hour++) {
-        const parts = getLocalParts(utc(2024, 6, 1, hour,), zone,);
+        const parts = getLocalParts(start.add({ hours: hour, },), zone,);
         assertEquals(
           parts.hour >= 0 && parts.hour <= 23,
           true,
-          `${zone} ${hour}h → ${parts.hour}`,
+          `${zone} ${hour}h -> ${parts.hour}`,
         );
       }
     }
   });
 
-  it("respeita o offset do fuso", () => {
-    // 2024-06-01T00:00Z = 2024-05-31T20:00 em Nova York (UTC-4, DST).
-    const parts = getLocalParts(utc(2024, 6, 1,), "America/New_York",);
-    assertEquals(parts.day, 31,);
+  it("respects the offset and calendar day of the explicit zone", () => {
+    const parts = getLocalParts(
+      at("2024-06-01T00:00:00Z",),
+      "America/New_York",
+    );
+
+    assertEquals(parts.year, 2024,);
     assertEquals(parts.month, 5,);
+    assertEquals(parts.day, 31,);
     assertEquals(parts.hour, 20,);
+    assertEquals(parts.minute, 0,);
+    assertEquals(parts.second, 0,);
+    assertEquals(parts.weekday, 5,);
   });
 
-  it("fuso inválido devolve o objeto zerado", () => {
-    const parts = getLocalParts(utc(2024, 6, 1,), "Not/AZone",);
-    assertEquals(parts.year, 0,);
-    assertEquals(parts.hour, 0,);
+  it("handles instants before the epoch and leap days", () => {
+    assertEquals(
+      getLocalParts(at("1969-12-31T23:59:59Z",), "UTC",),
+      {
+        year: 1969,
+        month: 12,
+        day: 31,
+        hour: 23,
+        minute: 59,
+        second: 59,
+        weekday: 3,
+      },
+    );
+    const leapDay = getLocalParts(
+      at("2024-02-29T12:34:56Z",),
+      "UTC",
+    );
+    assertEquals(leapDay.year, 2024,);
+    assertEquals(leapDay.month, 2,);
+    assertEquals(leapDay.day, 29,);
+    assertEquals(leapDay.hour, 12,);
+    assertEquals(leapDay.minute, 34,);
+    assertEquals(leapDay.second, 56,);
+    assertEquals(leapDay.weekday, 4,);
+  });
+
+  it("returns zeroed fields for an invalid zone", () => {
+    assertEquals(getLocalParts(at("2024-06-01T00:00:00Z",), "Not/AZone",), {
+      year: 0,
+      month: 0,
+      day: 0,
+      hour: 0,
+      minute: 0,
+      second: 0,
+      weekday: 0,
+    },);
   });
 });
 
-/**
- * Instantes representativos: época, negativo, virada de ano, dia bissexto,
- * transições de DST (em outros fusos) e futuro. Para UTC todos são estáveis;
- * comparar com a referência ICU prova que o fast path nativo é idêntico.
- */
-const INSTANTS = [
-  0, // 1970-01-01T00:00:00Z (quinta)
-  -1, // 1969-12-31T23:59:59Z
-  86399, // 1970-01-01T23:59:59Z
-  utc(2000, 1, 1,), // virada Y2K
-  utc(2024, 2, 29,) + 12 * 3600 + 34 * 60 + 56, // dia bissexto
-  utc(2024, 3, 10, 7,), // spring-forward EUA (02h→03h EST/EDT)
-  utc(2024, 11, 3, 6,), // fall-back EUA
-  utc(2025, 12, 31, 23,) + 59 * 60 + 59, // última hora do ano
-  utc(2026, 1, 1,), // virada de ano
-  utc(2030, 6, 15, 8,) + 30 * 60, // futuro
-];
-
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
-
-/** Referência ICU de `getLocalParts` (caminho lento original, sem fast path). */
-function intlParts(epochSecs: number, timeZone: string,) {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-    hourCycle: "h23",
-    weekday: "long",
-  },);
-  const parts = fmt.formatToParts(new Date(epochSecs * 1000,),);
-  const num = (type: string,) =>
-    parseInt(parts.find((p,) => p.type === type)?.value ?? "0", 10,);
-  const wd = parts.find((p,) => p.type === "weekday")?.value ?? "";
-  return {
-    year: num("year",),
-    month: num("month",),
-    day: num("day",),
-    hour: num("hour",) % 24,
-    minute: num("minute",),
-    second: num("second",),
-    weekday: Math.max(0, WEEKDAY_NAMES.indexOf(wd,),),
-  };
-}
-
-/** Referência ICU de `getOffsetSeconds` (via `shortOffset`). */
-function intlOffset(epochSecs: number, timeZone: string,): number {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "shortOffset",
-  },);
-  const name = fmt.formatToParts(new Date(epochSecs * 1000,),)
-    .find((p,) => p.type === "timeZoneName")?.value ?? "";
-  const m = name.match(/GMT?([+-])(\d{1,2})(?::(\d{2}))?/,);
-  if (!m) return 0;
-  const sign = m[1] === "-" ? -1 : 1;
-  return sign * (parseInt(m[2] ?? "0",) * 3600 + parseInt(m[3] ?? "0",) * 60);
-}
-
-/** Referência ICU de `getTimeZoneAbbr` (via `short`). */
-function intlAbbr(epochSecs: number, timeZone: string,): string {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "short",
-  },);
-  return fmt.formatToParts(new Date(epochSecs * 1000,),)
-    .find((p,) => p.type === "timeZoneName")?.value || timeZone;
-}
-
-describe("UTC fast path (26.14)", () => {
-  it("getLocalParts(UTC) é idêntico ao caminho Intl", () => {
-    for (const secs of INSTANTS) {
-      assertEquals(
-        getLocalParts(secs, "UTC",),
-        intlParts(secs, "UTC",),
-        `instante ${secs}`,
-      );
-    }
+describe("Temporal timezone offsets", () => {
+  it("returns zero for UTC", () => {
+    assertEquals(getOffsetSeconds(at("1970-01-01T00:00:00Z",), "UTC",), 0,);
+    assertEquals(getOffsetSeconds(at("2026-07-15T12:00:00Z",), "UTC",), 0,);
   });
 
-  it("getOffsetSeconds(UTC) é 0 e coincide com o Intl", () => {
-    for (const secs of INSTANTS) {
-      assertEquals(getOffsetSeconds(secs, "UTC",), 0, `instante ${secs}`,);
-      assertEquals(
-        getOffsetSeconds(secs, "UTC",),
-        intlOffset(secs, "UTC",),
-        `instante ${secs}`,
-      );
-    }
+  it("resolves DST offsets for the instant rather than the season cache", () => {
+    assertEquals(
+      getOffsetSeconds(at("2026-01-15T12:00:00Z",), "Europe/Berlin",),
+      3600,
+    );
+    assertEquals(
+      getOffsetSeconds(at("2026-07-15T12:00:00Z",), "Europe/Berlin",),
+      7200,
+    );
+    assertEquals(
+      getOffsetSeconds(at("2026-01-15T12:00:00Z",), "America/New_York",),
+      -18000,
+    );
+    assertEquals(
+      getOffsetSeconds(at("2026-07-15T12:00:00Z",), "America/New_York",),
+      -14400,
+    );
   });
 
-  it("getTimeZoneAbbr(UTC) é 'UTC' como renderiza o ICU", () => {
-    for (const secs of INSTANTS) {
-      assertEquals(getTimeZoneAbbr(secs, "UTC",), "UTC", `instante ${secs}`,);
-      assertEquals(
-        getTimeZoneAbbr(secs, "UTC",),
-        intlAbbr(secs, "UTC",),
-        `instante ${secs}`,
-      );
-    }
+  it("preserves half-hour and historical second offsets", () => {
+    assertEquals(
+      getOffsetSeconds(at("2026-01-15T12:00:00Z",), "Asia/Kathmandu",),
+      20700,
+    );
+    assertEquals(
+      getOffsetSeconds(at("2026-01-15T12:00:00Z",), "Pacific/Marquesas",),
+      -34200,
+    );
+    assertEquals(
+      getOffsetSeconds(at("1883-11-18T12:00:00Z",), "America/New_York",),
+      -17762,
+    );
+  });
+
+  it("formats offsets without a colon", () => {
+    assertEquals(
+      formatTimezoneOffset(at("2026-01-15T12:00:00Z",), "Europe/Berlin",),
+      "+0100",
+    );
+    assertEquals(
+      formatTimezoneOffset(at("2026-07-15T12:00:00Z",), "Europe/Berlin",),
+      "+0200",
+    );
+    assertEquals(
+      formatTimezoneOffset(at("2026-01-15T12:00:00Z",), "Asia/Kathmandu",),
+      "+0545",
+    );
+  });
+
+  it("returns zero for an invalid zone", () => {
+    assertEquals(
+      getOffsetSeconds(at("2026-01-15T12:00:00Z",), "Not/AZone",),
+      0,
+    );
+  });
+});
+
+describe("Temporal timezone abbreviations", () => {
+  it("renders UTC and seasonal abbreviations", () => {
+    assertEquals(getTimeZoneAbbr(at("2026-01-15T12:00:00Z",), "UTC",), "UTC",);
+    assertEquals(
+      getTimeZoneAbbr(at("2026-01-15T12:00:00Z",), "Europe/Berlin",),
+      "GMT+1",
+    );
+    assertEquals(
+      getTimeZoneAbbr(at("2026-07-15T12:00:00Z",), "Europe/Berlin",),
+      "GMT+2",
+    );
   });
 });

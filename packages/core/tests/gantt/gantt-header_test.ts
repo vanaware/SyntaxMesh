@@ -8,7 +8,11 @@
 import { afterEach, beforeEach, describe, it, } from "@std/testing/bdd";
 import { assertEquals, assertThrows, } from "@std/assert";
 import { compat, } from "../../src/compat.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import {
   TableColumnDefinition,
 } from "../../src/reports/table-column-definition.ts";
@@ -18,6 +22,7 @@ import {
 } from "../../src/gantt/gantt-header.ts";
 import type { XMLElementLike, } from "../../src/xml/xml-element-like.ts";
 import { XMLText, } from "../../src/xml/xml-element.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Opções do chart falso. */
 interface FakeChartOptions {
@@ -30,36 +35,38 @@ interface FakeChartOptions {
   scale?: string;
 }
 
+/** Data canônica em UTC via `parseTjDate`. */
+const D = (s: string,): ZonedDateTime =>
+  instantToZonedDateTime(parseTjDate(s, "UTC",).toInstant(), "UTC",);
+
 /**
  * Chart mínimo que satisfaz `GanttHeaderChart`. `dateToX` reproduz a fórmula
  * linear do Ruby: `((width / (end - start)) * (date - start)).to_i`.
  */
 class FakeChart implements GanttHeaderChart {
-  readonly start: TjTime;
-  readonly end: TjTime;
-  readonly now: TjTime;
-  readonly markdate: TjTime | null;
+  readonly start: ZonedDateTime;
+  readonly end: ZonedDateTime;
+  readonly now: ZonedDateTime;
+  readonly markdate: ZonedDateTime | null;
   readonly weekStartsMonday: boolean;
   readonly width: number;
   readonly scale: { readonly name: string };
 
   constructor(options: FakeChartOptions,) {
-    this.start = TjTime.fromString(options.start,);
-    this.end = TjTime.fromString(options.end,);
-    this.now = TjTime.fromString(options.now ?? options.start,);
-    this.markdate = options.markdate
-      ? TjTime.fromString(options.markdate,)
-      : null;
+    this.start = D(options.start,);
+    this.end = D(options.end,);
+    this.now = D(options.now ?? options.start,);
+    this.markdate = options.markdate ? D(options.markdate,) : null;
     this.weekStartsMonday = options.weekStartsMonday ?? true;
     this.width = options.width ?? 1000;
     this.scale = { name: options.scale ?? "day", };
   }
 
-  dateToX(date: TjTime,): number {
-    const span = this.end.toSeconds() - this.start.toSeconds();
-    return Math.trunc(
-      (this.width / span) * (date.toSeconds() - this.start.toSeconds()),
-    );
+  dateToX(date: ZonedDateTime,): number {
+    const ep = (d: ZonedDateTime,): number =>
+      d.toInstant().epochMilliseconds / 1000;
+    const span = ep(this.end,) - ep(this.start,);
+    return Math.trunc((this.width / span) * (ep(date,) - ep(this.start,)),);
   }
 }
 
@@ -98,12 +105,10 @@ function labelOf(div: XMLElementLike,): string {
 }
 
 describe("GanttHeader", () => {
-  // Os resultados dependem de TjTime em UTC (como os golden tests).
+  // Os resultados dependem de datas UTC explícitas (como os golden tests).
   beforeEach(() => {
-    TjTime.setTimeZone("UTC",);
   },);
   afterEach(() => {
-    TjTime.setTimeZone("UTC",);
     compat.keepRubyBugs = true;
   },);
 
@@ -163,10 +168,19 @@ describe("GanttHeader", () => {
 
     it("cellStartDates cobre todos os dias + a data final", () => {
       const h = header(opts,);
-      assertEquals(h.cellStartDates[0]!.to_s("%Y-%m-%d",), "2027-01-01",);
-      assertEquals(h.cellStartDates[31]!.to_s("%Y-%m-%d",), "2027-02-01",);
       assertEquals(
-        h.cellStartDates[h.cellStartDates.length - 1]!.to_s("%Y-%m-%d",),
+        formatTemporal(h.cellStartDates[0]!, "%Y-%m-%d",),
+        "2027-01-01",
+      );
+      assertEquals(
+        formatTemporal(h.cellStartDates[31]!, "%Y-%m-%d",),
+        "2027-02-01",
+      );
+      assertEquals(
+        formatTemporal(
+          h.cellStartDates[h.cellStartDates.length - 1]!,
+          "%Y-%m-%d",
+        ),
         "2027-02-02",
       );
     });
@@ -213,7 +227,7 @@ describe("GanttHeader", () => {
       const h = header(opts,);
       assertEquals(h.cellStartDates.length, 4,);
       assertEquals(
-        h.cellStartDates[3]!.to_s("%Y-%m-%d-%H:%M",),
+        formatTemporal(h.cellStartDates[3]!, "%Y-%m-%d-%H:%M",),
         "2027-01-01-03:00",
       );
     });
@@ -228,13 +242,19 @@ describe("GanttHeader", () => {
 
     it("alinha as semanas na segunda-feira por padrão", () => {
       const h = header(opts,);
-      assertEquals(h.cellStartDates[0]!.to_s("%Y-%m-%d",), "2027-01-04",);
+      assertEquals(
+        formatTemporal(h.cellStartDates[0]!, "%Y-%m-%d",),
+        "2027-01-04",
+      );
       assertEquals(h.cellStartDates.length, 10,);
     });
 
     it("alinha no domingo quando weekStartsMonday = false", () => {
       const h = header({ ...opts, weekStartsMonday: false, },);
-      assertEquals(h.cellStartDates[0]!.to_s("%Y-%m-%d",), "2027-01-03",);
+      assertEquals(
+        formatTemporal(h.cellStartDates[0]!, "%Y-%m-%d",),
+        "2027-01-03",
+      );
     });
 
     it("escala grande continua mensal", () => {
@@ -318,7 +338,7 @@ describe("GanttHeader", () => {
       // O push final (data de término) continua acontecendo: com o flag,
       // sameItems(smallScale, smallScale) é sempre true.
       assertEquals(
-        h.cellStartDates.map((t,) => t.to_s("%Y-%m-%d",)),
+        h.cellStartDates.map((t,) => formatTemporal(t, "%Y-%m-%d",)),
         ["2028-01-01", "2029-01-01", "2030-01-01",],
       );
     });
@@ -328,7 +348,7 @@ describe("GanttHeader", () => {
       const h = header(opts,);
       assertEquals(h.gridLines, [],);
       assertEquals(
-        h.cellStartDates.map((t,) => t.to_s("%Y-%m-%d",)),
+        h.cellStartDates.map((t,) => formatTemporal(t, "%Y-%m-%d",)),
         ["2027-01-01", "2028-01-01", "2029-01-01", "2030-01-01",],
       );
     });

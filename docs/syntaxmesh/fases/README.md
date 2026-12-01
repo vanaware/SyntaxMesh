@@ -258,18 +258,19 @@ deno task audit:phase N
 | 22 | [VS Code extension: P1–P7](fase-22-vscode-extension.md#0-major-blocks-and-subblocks) | [Original task owners and progress](fase-22-vscode-extension-tarefas.md) | `OK` — P1–P7 delivered; F21² runtime validation recorded. |
 | 23 | [Templates](fase-23-template.md) | [Atomic tasks](fase-23-template-tarefas.md) | Existing template reference is an input to F22 grammar/help. |
 | 24 | [CLI](fase-24-cli.md) and [execution API addendum](fase-24-cli-adendo.md) | [Atomic tasks](fase-24-cli-tarefas.md) | Shared execution contract and CLI `man` consumer reused by F22. |
-| 25 | [Temporal API migration](fase-25-temporal-api.md) | [Implementation plan: 96 atomic tasks](fase-25-temporal-api-tarefas.md) | `PLANNED` — native Temporal plus polyfill fallback; corrected behavior; public Temporal cutover. |
+| 25 | [Temporal API migration](fase-25-temporal-api.md) | [Implementation plan: 96 atomic tasks](fase-25-temporal-api-tarefas.md) | `DONE` (2026-11-30) — native Temporal plus polyfill fallback; corrected behavior; public `TjTime` cutover and shared-fixture/golden/smoke closure delivered. |
 
 Phase 22's P1–P7 groups organize architecture, shared cores, editor tooling,
 execution/reports/UX, Web/storage, standalone LSP, and packaging/handoff. They
 do not replace the original 22.x task IDs or the existing C–J blocks. Unfinished
 subphases are detailed in the existing task document before implementation.
 The scheduling gate is **23 → 24 → 25 → 21¹ → 22 → 21² → 19 → 20 → 21³**.
-F21 waves 1–2 and F22 were delivered early; Phase 25 is the next pending phase.
+F21 waves 1–2, F22 and F25 were delivered early; the next pending phase is **19
+(storage)**, followed by **20 (PWA + UI)** and the F21 third wave.
 
 ## Referências cruzadas
 
-- `docs/syntaxmesh/decisoes/` — ADRs 001–042 aceitos/propostos; ADR 043 reservado para a Fase 25 (Temporal API).
+- `docs/syntaxmesh/decisoes/` — ADRs 001–043 aceitos/propostos; ADR 043 cobre a Fase 25 (Temporal API).
 - `docs/syntaxmesh/cheat-sheet-ruby-ts.md` — mapeamento Ruby→TS + bugs.
 - `docs/syntaxmesh/06-testes-e-processo.md` — protocolo TDD.
 - `docs/syntaxmesh/fases/plano.md` — **plano canônico consolidado das 21 fases** (este diretório é a fonte da verdade do escopo e andamento).
@@ -278,5 +279,5 @@ F21 waves 1–2 and F22 were delivered early; Phase 25 is the next pending phase
 
 ---
 
-**Last navigation update:** 2026-11-28 (Phase 25 Temporal API registration);
-other historical phase entries are unchanged.
+**Last navigation update:** 2026-11-30 (Phase 25 Temporal API closure — 96/96
+delivered); other historical phase entries are unchanged.

@@ -9,7 +9,7 @@
  */
 import { Shift, } from "../../model/shift.ts";
 import { Leave, } from "../../model/leave.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import { checkTjTimeZone, } from "../../time/timezone.ts";
 import { ScoreboardInterval, } from "../../time/scoreboard-interval.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
 import { rule, } from "./helpers.ts";
@@ -173,7 +173,7 @@ export function registerShiftRules(p: ProjectFileParser,): void {
   rule(p, "validTimeZone", () => {
     p.pattern(["$STRING",], function (this: ProjectFileParser,): unknown {
       const zone = String(this.val[0],);
-      if (!TjTime.checkTimeZone(zone,)) {
+      if (!checkTjTimeZone(zone,)) {
         this.error(
           "bad_time_zone",
           `${zone} is not a known time zone`,

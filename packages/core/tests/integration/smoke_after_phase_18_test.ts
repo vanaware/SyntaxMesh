@@ -33,7 +33,6 @@ import {
 } from "../../mod.ts";
 import type { FileStore, } from "../../mod.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { XMLElement, } from "../../src/xml/xml-element.ts";
 import {
   buildFixture,
@@ -41,6 +40,7 @@ import {
   messageIdsOf,
   type TsFixture,
 } from "../timesheet/fixture.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("Smoke test after Fase 18 (time/status sheets)", () => {
   it("o barrel público exporta as classes da fase", () => {
@@ -74,7 +74,7 @@ describe("Smoke test after Fase 18 (time/status sheets)", () => {
     record.remaining = 0;
     record.status = new JournalEntry(
       f.project.journal,
-      TjTime.fromString("2026-01-31",),
+      parseTjDate("2026-01-31", "UTC",),
       "Progresso normal",
       f.effortTask,
     );

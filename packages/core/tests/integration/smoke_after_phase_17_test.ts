@@ -22,7 +22,10 @@ import { XMLElement, } from "../../src/xml/xml-element.ts";
 import { ICalendar, Journal as ICalJournal, } from "../../src/ical/mod.ts";
 import { Journal, } from "../../src/model/journal.ts";
 import { RichText, } from "../../src/richtext/rich-text.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  plainDateToZonedDateTime,
+  temporal,
+} from "../../src/time/temporal.ts";
 // Versão da fonte única (`version.ts`, reexportada como `VERSION` pelo barril do
 // pacote): o smoke não fixa o número para não quebrar a cada bump promovido por
 // `scripts/tag-version.ts` (24.6.6).
@@ -62,7 +65,7 @@ describe("Smoke test after Fase 17 (HTML/XML/iCalendar/Painter)", () => {
       ical,
       "j-1",
       "Nota do dia",
-      TjTime.fromString("2026-01-10",),
+      plainDateToZonedDateTime(temporal.PlainDate.from("2026-01-10",), "UTC",),
     );
     const out = ical.to_s();
     // A serialização final passa por `foldLines` (17.5), que converte `\n` em

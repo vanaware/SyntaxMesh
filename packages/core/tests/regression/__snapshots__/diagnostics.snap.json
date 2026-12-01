@@ -773,24 +773,20 @@
     ]
   },
   "syntax-errors/start_before_end1": {
-    "threw": null,
+    "threw": "TjArgumentError",
     "messages": [
       {
         "id": "start_before_end",
-        "text": "The end date (2008-02-23-00:00-+0100) must be after the start date (2009-02-24-00:00-+0100)."
+        "text": "The end date (2008-02-23-00:00-+0000) must be after the start date (2009-02-24-00:00-+0000)."
       }
     ]
   },
   "syntax-errors/start_before_end2": {
-    "threw": null,
+    "threw": "TjArgumentError",
     "messages": [
       {
         "id": "start_before_end",
-        "text": "The end date (2008-02-23-00:00-+0100) must be after the start date (2009-02-24-00:00-+0100)."
-      },
-      {
-        "id": "interval_end_in_range",
-        "text": "End date 2008-02-23-00:00-+0100 must be within the project time frame (2009-02-22-00:00-+0100 - 2009-05-24-08:00-+0200)"
+        "text": "The end date (2008-02-23-00:00-+0000) must be after the start date (2009-02-24-00:00-+0000)."
       }
     ]
   },
@@ -887,10 +883,6 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "too_many_bangs",
         "text": "Too many '!' for relative task in this context."
       }
@@ -900,26 +892,14 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "ts_bad_priority",
         "text": "Priority value 1001 must be between 1 and 1000."
-      },
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
       }
     ]
   },
   "syntax-errors/ts_default_details": {
     "threw": null,
     "messages": [
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
       {
         "id": "ts_default_details",
         "text": "'Some more details' is not a valid value"
@@ -930,10 +910,6 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "ts_default_summary",
         "text": "'A summary text' is not a valid summary"
       }
@@ -942,10 +918,6 @@
   "syntax-errors/ts_duplicate_task": {
     "threw": null,
     "messages": [
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
       {
         "id": "ts_duplicate_task",
         "text": "Duplicate records for task t1"
@@ -956,14 +928,6 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "ts_end_too_early",
         "text": "The expected task end date must be after the start date of this time sheet report."
       }
@@ -972,10 +936,6 @@
   "syntax-errors/ts_headline_too_long": {
     "threw": null,
     "messages": [
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
       {
         "id": "ts_headline_too_long",
         "text": "The headline must be 120 or less characters long. This one has 121 characters."
@@ -986,10 +946,6 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "ts_no_headline",
         "text": "'Your headline here!' is not a valid headline"
       }
@@ -999,30 +955,18 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "ts_no_tracking_scenario",
         "text": "No trackingscenario defined."
       },
       {
         "id": "ts_bad_priority",
         "text": "Priority value 1001 must be between 1 and 1000."
-      },
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
       }
     ]
   },
   "syntax-errors/ts_summary_too_long": {
     "threw": null,
     "messages": [
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
       {
         "id": "ts_summary_too_long",
         "text": "The summary text must be 480 characters long or shorter. This text has 488 characters."
@@ -1057,10 +1001,6 @@
       {
         "id": "unknown_projectid",
         "text": "Unknown project ID foo"
-      },
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
       }
     ]
   },
@@ -1077,10 +1017,6 @@
     "threw": null,
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "unknown_scenario_idx",
         "text": "Unknown scenario foo"
       }
@@ -1090,10 +1026,6 @@
     "threw": "TypeError",
     "messages": [
       {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      },
-      {
         "id": "unknown_task",
         "text": "Unknown task foo"
       }
@@ -1101,12 +1033,7 @@
   },
   "syntax-errors/unsupported_token": {
     "threw": null,
-    "messages": [
-      {
-        "id": "misaligned_date",
-        "text": "The date must be aligned to the timing resolution (60 min) of the project."
-      }
-    ]
+    "messages": []
   },
   "syntax-errors/working_duration_too_small": {
     "threw": null,

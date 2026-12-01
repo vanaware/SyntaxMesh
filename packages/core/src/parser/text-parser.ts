@@ -15,7 +15,7 @@ import {
 /**
  * ParserToken — token handed by the scanner to the FSM.
  * `[type, name, sourceFileInfo]`, mirroring the Ruby `[type, name, sfi]`.
- * Element 1 is `unknown` because the Scanner converts values (DATE → TjTime,
+ * Element 1 is `unknown` because the Scanner converts values (DATE → LegacyTime,
  * INTEGER/FLOAT → number, TIME → seconds), as in Ruby.
  */
 export type ParserToken = [string, unknown, SourceFileInfo | null,];

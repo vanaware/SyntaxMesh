@@ -10,7 +10,13 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/TjpSyntaxRules.rb
  */
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  parseTjDate,
+  zonedAddSeconds,
+  type ZonedDateTime,
+  zonedStep,
+  zonedToStr,
+} from "../../time/temporal.ts";
 import { Percent, } from "../../time/percent.ts";
 import { Project, } from "../../model/project.ts";
 import { TimeInterval, } from "../../time/time-interval.ts";
@@ -18,7 +24,20 @@ import { Macro, Template, } from "../../lexer/macro-table.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
 import { rule, } from "./helpers.ts";
 
-const asTime = (v: unknown,): TjTime => v as TjTime;
+/**
+ * Resolves a `DATE` token value to a canonical `ZonedDateTime` in the project's
+ * explicit timezone. The scanner now hands the rule raw date TEXT (25.7.2), so
+ * a `string` is parsed with `project.timezone` (UTC default) — never the
+ * process-global `currentTimeZone`. An already-resolved value (the `%{date +
+ * interval}` arithmetic branch) passes straight through.
+ */
+const dateOf = (parser: ProjectFileParser, v: unknown,): ZonedDateTime => {
+  const tz = (parser.project?.get("timezone",) as string) ?? "UTC";
+  return typeof v === "string" ? parseTjDate(v, tz,) : v as ZonedDateTime;
+};
+/** Whole seconds since epoch (legacy `LegacyTime#toSeconds`). */
+const epochSeconds = (v: ZonedDateTime,): number =>
+  Math.floor(v.toInstant().epochMilliseconds / 1000,);
 const asIv = (v: unknown,): TimeInterval => v as TimeInterval;
 
 /** Calendar conversion factors (seconds per unit). */
@@ -244,13 +263,13 @@ export function registerCommonRules(p: ProjectFileParser,): void {
     p.pattern(
       ["!dateCalcedOrNot",],
       function (this: ProjectFileParser,): unknown {
-        const t = asTime(this.val[0],);
+        const t = dateOf(this, this.val[0],);
         // Ruby: `@project.nil? ? Project.maxScheduleGranularity :
         // @project['scheduleGranularity']`.
         const resolution = this.project
           ? granularity(this,)
           : Project.maxScheduleGranularity();
-        if (t.toSeconds() % resolution !== 0) {
+        if (epochSeconds(t,) % resolution !== 0) {
           this.error(
             "misaligned_date",
             "The date must be aligned to the timing resolution (" +
@@ -276,11 +295,12 @@ export function registerCommonRules(p: ProjectFileParser,): void {
     p.pattern(
       ["_%", "_{", "$DATE", "!plusOrMinus", "!intervalDuration", "_}",],
       function (this: ProjectFileParser,): unknown {
-        const base = asTime(this.val[2],);
+        const base = dateOf(this, this.val[2],);
         const seconds = Number(this.val[4],);
-        return this.val[3] === "+"
-          ? base.addSeconds(seconds,)
-          : base.addSeconds(-seconds,);
+        return zonedAddSeconds(
+          base,
+          this.val[3] === "+" ? seconds : -seconds,
+        );
       },
     );
   },);
@@ -289,19 +309,19 @@ export function registerCommonRules(p: ProjectFileParser,): void {
     p.pattern(
       ["!date",],
       function (this: ProjectFileParser,): unknown {
-        const t = asTime(this.val[0],);
-        const start = this.project?.get("start",) as TjTime | undefined;
-        const end = this.project?.get("end",) as TjTime | undefined;
+        const t = dateOf(this, this.val[0],);
+        const start = this.project?.start;
+        const end = this.project?.end;
         if (
           start && end &&
-          (t.toSeconds() < start.toSeconds() ||
-            t.toSeconds() > end.toSeconds())
+          (epochSeconds(t,) < epochSeconds(start,) ||
+            epochSeconds(t,) > epochSeconds(end,))
         ) {
           this.error(
             "date_in_range",
             // Ruby fidelity: two spaces before the dash (TjpSyntaxRules.rb:7509).
-            `Date ${t.to_s()} must be within the project time frame ` +
-              `${start.to_s()}  - ${end.to_s()}`,
+            `Date ${zonedToStr(t,)} must be within the project time frame ` +
+              `${zonedToStr(start,)}  - ${zonedToStr(end,)}`,
             this.sourceFileInfo[0] ?? null,
           );
         }
@@ -345,28 +365,31 @@ export function registerCommonRules(p: ProjectFileParser,): void {
   },);
 
   const makeInterval = (parser: ProjectFileParser,): TimeInterval | null => {
-    const start = asTime(parser.val[0],);
+    const start = dateOf(parser, parser.val[0],);
     const endSpec = parser.val[1] as [number, unknown,] | null | undefined;
     if (endSpec) {
       const [mode, spec,] = endSpec;
       if (mode === 0) {
-        const end = asTime(spec,);
-        if (start.toSeconds() >= end.toSeconds()) {
+        const end = dateOf(parser, spec,);
+        if (epochSeconds(start,) >= epochSeconds(end,)) {
           parser.error(
             "start_before_end",
-            `The end date (${end.to_s()}) must be after the start date ` +
-              `(${start.to_s()}).`,
+            `The end date (${zonedToStr(end,)}) must be after the start date ` +
+              `(${zonedToStr(start,)}).`,
             parser.sourceFileInfo[0] ?? null,
           );
         }
-        return new TimeInterval(start, end,);
+        return new TimeInterval(start.toInstant(), end.toInstant(),);
       }
       return new TimeInterval(
-        start,
-        start.addSeconds(Number(spec,),),
+        start.toInstant(),
+        zonedAddSeconds(start, Number(spec,),).toInstant(),
       );
     }
-    return new TimeInterval(start, start.sameTimeNextDay(),);
+    return new TimeInterval(
+      start.toInstant(),
+      zonedStep(start, "day",).toInstant(),
+    );
   };
 
   rule(p, "interval", () => {

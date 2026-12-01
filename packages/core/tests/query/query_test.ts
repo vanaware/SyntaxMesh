@@ -4,14 +4,28 @@
  * @see docs/taskjuggler/lib/taskjuggler/Query.rb
  */
 import { beforeEach, describe, it, } from "@std/testing/bdd";
-import { assert, assertEquals, assertThrows, } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertInstanceOf,
+  assertThrows,
+} from "@std/assert";
+import { assertType, type IsExact, } from "@std/testing/types";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Account, } from "../../src/model/account.ts";
-import { Query, } from "../../src/query/query.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  Query,
+  type QueryParams,
+  type QueryWindowInput,
+} from "../../src/query/query.ts";
+import {
+  type Instant,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { RealFormat, } from "../../src/format/real-format.ts";
 
 describe("Query — estrutura (11.6)", () => {
@@ -31,18 +45,53 @@ describe("Query — estrutura (11.6)", () => {
     assertEquals(q.selfContained, false,);
   });
 
+  it("expose janelas canônicas e sincroniza os índices do scoreboard", () => {
+    type ExpectedQueryWindows = {
+      start: ZonedDateTime | null;
+      end: ZonedDateTime | null;
+    };
+    assertType<
+      IsExact<Pick<Query, "start" | "end">, ExpectedQueryWindows>
+    >(true,);
+    assertType<
+      IsExact<QueryWindowInput, ZonedDateTime | Instant>
+    >(true,);
+
+    const start = temporal.ZonedDateTime.from(
+      "2026-01-01T00:00:00Z[UTC]",
+    );
+    const end = temporal.ZonedDateTime.from(
+      "2026-01-02T00:00:00Z[UTC]",
+    );
+    const params: QueryParams = { project, start, end, };
+    const q = new Query(params,);
+
+    assertInstanceOf(q.start, temporal.ZonedDateTime,);
+    assertInstanceOf(q.end, temporal.ZonedDateTime,);
+    assertEquals(q.start, start,);
+    assertEquals(q.end, end,);
+    assertEquals(q.startIdx, project.dateToIdx(start,),);
+    assertEquals(q.endIdx, project.dateToIdx(end,),);
+  });
+
   it("start sincroniza startIdx via project.dateToIdx (11.6.2.1)", () => {
     const q = new Query({ project, },);
-    const date = TjTime.fromString("2026-01-01",);
+    const date = temporal.ZonedDateTime.from(
+      "2026-01-01T00:00:00Z[UTC]",
+    );
     q.start = date;
+    assertInstanceOf(q.start, temporal.ZonedDateTime,);
     assertEquals(q.start, date,);
     assertEquals(q.startIdx, project.dateToIdx(date,),);
   });
 
   it("end sincroniza endIdx (11.6.2.2)", () => {
     const q = new Query({ project, },);
-    const date = TjTime.fromString("2026-01-02",);
+    const date = temporal.ZonedDateTime.from(
+      "2026-01-02T00:00:00Z[UTC]",
+    );
     q.end = date;
+    assertInstanceOf(q.end, temporal.ZonedDateTime,);
     assertEquals(q.end, date,);
     assertEquals(q.endIdx, project.dateToIdx(date,),);
   });
@@ -51,13 +100,49 @@ describe("Query — estrutura (11.6)", () => {
     const q = new Query({ project, },);
     q.startIdx = 0;
     assertEquals(q.startIdx, 0,);
-    assertEquals(q.start?.toString(), project.idxToDate(0,)?.toString(),);
+    assertInstanceOf(q.start, temporal.ZonedDateTime,);
+    assertEquals(q.start, project.idxToDate(0,),);
+  });
+
+  it("endIdx sincroniza end via idxToDate (11.6.2.4)", () => {
+    const q = new Query({ project, },);
+    q.endIdx = 24;
+    assertEquals(q.endIdx, 24,);
+    assertInstanceOf(q.end, temporal.ZonedDateTime,);
+    assertEquals(q.end, project.idxToDate(24,),);
+  });
+
+  it("rejeita entrada legada (Date) em vez de normalizar", () => {
+    project.set("timezone", "America/Sao_Paulo",);
+    const q = new Query({ project, },);
+    const instant = temporal.Instant.from("2026-01-01T03:00:00Z",);
+    const legacy = new Date(instant.epochMilliseconds,);
+
+    assertThrows(
+      () => {
+        q.start = legacy as unknown as QueryWindowInput;
+      },
+      Error,
+    );
+  });
+
+  it("converte Instant de entrada para ZonedDateTime no fuso do projeto", () => {
+    project.set("timezone", "America/New_York",);
+    const q = new Query({ project, },);
+    const instant: Instant = temporal.Instant.from("2026-01-01T15:00:00Z",);
+
+    q.end = instant;
+
+    assertInstanceOf(q.end, temporal.ZonedDateTime,);
+    assertEquals(q.end?.timeZoneId, project.timezone,);
+    assertEquals(q.end?.toInstant(), instant,);
+    assertEquals(q.endIdx, project.dateToIdx(instant,),);
   });
 
   it("set start com tipo errado lança (11.6.2)", () => {
     const q = new Query({ project, },);
     assertThrows(() => {
-      q.start = "2026-01-01" as unknown as TjTime;
+      q.start = "2026-01-01" as unknown as ZonedDateTime;
     },);
   });
 
@@ -138,6 +223,31 @@ describe("Query — process (11.7)", () => {
     const q = new Query({ project, attributeId: "name", },);
     assert(q.process(),);
     assertEquals(q.to_s(), "Meu Projeto",);
+  });
+
+  it("datas canônicas do projeto mantêm a formatação legada (11.7.1.4)", () => {
+    // Sem `timeFormat`, o render segue o formato legítimo de `zonedToStr`
+    // (default `%Y-%m-%d-%H:%M-%z`), nunca a string ISO canônica `[UTC]`.
+    for (
+      const [attributeId, expected,] of [
+        ["start", "2026-01-01-00:00-+0000",],
+        ["now", "2026-01-01-00:00-+0000",],
+        ["end", "2026-12-31-00:00-+0000",],
+      ] as const
+    ) {
+      const q = new Query({ project, attributeId, },);
+      assert(q.process(), q.errorMessage ?? "",);
+      assertEquals(q.to_s(), expected, attributeId,);
+      assert(q.to_sort() instanceof temporal.Instant, attributeId,);
+    }
+
+    const custom = new Query({
+      project,
+      attributeId: "start",
+      timeFormat: "%Y/%m/%d",
+    },);
+    assert(custom.process(), custom.errorMessage ?? "",);
+    assertEquals(custom.to_s(), "2026/01/01",);
   });
 
   it("atributo de projeto não suportado falha (11.7.1.5)", () => {

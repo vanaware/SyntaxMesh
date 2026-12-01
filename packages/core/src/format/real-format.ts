@@ -1,4 +1,4 @@
-import { TjArgumentError, } from "../time/tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 import { compat, rubyRound, } from "../compat.ts";
 // RUBY-COMPAT: uses rubyRound (Category B) for negative number rounding
 

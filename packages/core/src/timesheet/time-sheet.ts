@@ -12,6 +12,7 @@
  */
 import { Resource, } from "../model/resource.ts";
 import type { TimeInterval, } from "../time/time-interval.ts";
+import { durationTotal, } from "../time/temporal.ts";
 import type { SourceFileInfo, } from "../source-file-info.ts";
 import { MessageHandlerInstance, } from "../message-handler.ts";
 import type { TimeSheetRecord, } from "./time-sheet-record.ts";
@@ -177,8 +178,8 @@ export class TimeSheet {
   totalGrossWorkingSlots(): number {
     const project = this.resource.project as unknown as ProjectTiming;
     // Number of weeks in the reported period.
-    const weeksToReport = (this.interval.end.toSeconds() -
-      this.interval.start.toSeconds()) / (60 * 60 * 24 * 7);
+    const weeksToReport = durationTotal(this.interval.duration(), "seconds",) /
+      (60 * 60 * 24 * 7);
     return this.daysToSlots(
       Math.trunc(project.weeklyWorkingDays() * weeksToReport,),
     );

@@ -22,11 +22,13 @@ import {
   LeaveList,
 } from "../../src/model/leave.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { Query, } from "../../src/query/query.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
+const PD = (s: string,) => temporal.PlainDate.from(s,);
 
 const START = "2026-01-01";
 const END = "2026-01-31";
@@ -48,7 +50,10 @@ function setLeaves(resource: Resource, ...leaves: Leave[]): void {
 
 function dayInterval(day: string,): TimeInterval {
   const start = D(day,);
-  return new TimeInterval(start, start.addSeconds(24 * 3600,),);
+  return new TimeInterval(
+    start.toInstant(),
+    start.add({ days: 1, },).toInstant(),
+  );
 }
 
 /**
@@ -187,18 +192,21 @@ describe("ResourceScenario#collectLeaveIntervals (16.17)", () => {
     setLeaves(resource, new Leave("annual", dayInterval("2026-01-05",),),);
     const rs = resource.scenarioData(0,);
     const list = rs.collectLeaveIntervals(
-      new TimeInterval(D(START,), D(END,),),
+      new TimeInterval(D(START,).toInstant(), D(END,).toInstant(),),
       "annual",
     );
     assertEquals(list.length, 1,);
-    assertEquals(list[0]!.start.to_s(), D("2026-01-05",).to_s(),);
+    assertEquals(
+      list[0]!.start.toString(),
+      D("2026-01-05",).toInstant().toString(),
+    );
   });
 
   it("recurso container não tem intervalos de licença", () => {
     const { project, resource, } = fixture();
     new Resource(project, "r2", "R2", resource,);
     const list = resource.scenarioData(0,).collectLeaveIntervals(
-      new TimeInterval(D(START,), D(END,),),
+      new TimeInterval(D(START,).toInstant(), D(END,).toInstant(),),
       "annual",
     );
     assertEquals(list.length, 0,);
@@ -209,7 +217,7 @@ describe("ResourceScenario#collectLeaveIntervals (16.17)", () => {
     let threw = false;
     try {
       resource.scenarioData(0,).collectLeaveIntervals(
-        new TimeInterval(D(START,), D(END,),),
+        new TimeInterval(D(START,).toInstant(), D(END,).toInstant(),),
         "vacation",
       );
     } catch {
@@ -225,7 +233,7 @@ describe("ResourceScenario#query_annualleavebalance (16.17)", () => {
     setLeaves(resource, new Leave("annual", dayInterval("2026-01-05",),),);
     const allowances = new LeaveAllowanceList();
     // 40 slots de 1h = 5 dias de provisão.
-    allowances.push(new LeaveAllowance("annual", D("2026-01-01",), 40,),);
+    allowances.push(new LeaveAllowance("annual", PD("2026-01-01",), 40,),);
     resource.setForScenario("leaveallowances", allowances, 0,);
 
     const q = queryFor(project, resource, "annualleavebalance",);
@@ -237,7 +245,7 @@ describe("ResourceScenario#query_annualleavebalance (16.17)", () => {
     const { project, resource, } = fixture();
     setLeaves(resource, new Leave("annual", dayInterval("2026-01-05",),),);
     const allowances = new LeaveAllowanceList();
-    allowances.push(new LeaveAllowance("annual", D("2026-01-01",), 8,),);
+    allowances.push(new LeaveAllowance("annual", PD("2026-01-01",), 8,),);
     resource.setForScenario("leaveallowances", allowances, 0,);
 
     const q = queryFor(project, resource, "annualleavebalance",);

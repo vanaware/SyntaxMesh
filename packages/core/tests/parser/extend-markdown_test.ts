@@ -16,12 +16,12 @@ import { RichTextAttribute, } from "../../src/attributes/rich/rich-text-attribut
 import { MarkdownAttribute, } from "../../src/attributes/rich/markdown-attribute.ts";
 import { RichTextIntermediate, } from "../../src/richtext/rich-text-intermediate.ts";
 import { Report, } from "../../src/model/report.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TjpExportRE, } from "../../src/reports/tjp-export-re.ts";
 import type { XMLElementLike, } from "../../src/xml/xml-element-like.ts";
 import type { Project, } from "../../src/model/project.ts";
 import type { Task, } from "../../src/model/task.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Corpo de projeto com `extend` + tarefa. */
 function projectBody(extend: string, task: string,): string {
@@ -51,8 +51,8 @@ function exportReport(
   taskAttributes: string[],
 ): Report {
   const report = new Report(project, "tj", "export.tji", null,);
-  report.set("start", TjTime.fromString("2026-01-01",),);
-  report.set("end", TjTime.fromString("2026-12-31",),);
+  report.set("start", parseTjDate("2026-01-01", "UTC",),);
+  report.set("end", parseTjDate("2026-12-31", "UTC",),);
   report.set("scenarios", [0,],);
   report.set("sortResources", [],);
   report.set("sortTasks", [],);

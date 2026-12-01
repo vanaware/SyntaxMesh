@@ -2,6 +2,7 @@ import { Resource, } from "../model/resource.ts";
 import { Task, } from "../model/task.ts";
 import { type SourceFileInfo, } from "../model/property-tree-node.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
+import { durationTotal, instantToZonedDateTime, } from "../time/temporal.ts";
 
 /**
  * Type of the `overtime` attribute of a `Booking`.
@@ -89,13 +90,18 @@ export class Booking {
    */
   to_tjp(taskMode: boolean,): string {
     let out = taskMode ? `${this.task.fullId} ` : `${this.resource.fullId} `;
+    const timeZoneValue = this.resource.project.get("timezone",);
+    const timeZone = typeof timeZoneValue === "string" ? timeZoneValue : "UTC";
     let first = true;
     for (const iv of this.intervals) {
       if (!first) {
         out += ",\n";
       }
       first = false;
-      out += `${iv.start} + ${iv.duration() / 3600}h`;
+      const start = instantToZonedDateTime(iv.start, timeZone,)
+        .toPlainDate()
+        .toString();
+      out += `${start} + ${durationTotal(iv.duration(), "hours",)}h`;
     }
     out += " { overtime 2 }";
     return out;

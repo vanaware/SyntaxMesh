@@ -121,7 +121,7 @@ describe("effectiveCompare (26.4)", () => {
 });
 
 describe("canonicalizeDates (26.5)", () => {
-  it("canonicaliza o long form do TjTime para UTC", () => {
+  it("canonicaliza o long form do LegacyTime para UTC", () => {
     assertEquals(
       canonicalizeDates("before 2007-03-28-00:00-+0000.",),
       "before 2007-03-28T00:00Z.",

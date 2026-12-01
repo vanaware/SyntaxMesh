@@ -7,10 +7,10 @@ import type { Resource, } from "./resource.ts";
 import type { Task, } from "./task.ts";
 import type { Report, } from "./report.ts";
 import type { Material, } from "./material.ts";
-import type { TjTime, } from "../time/tj-time.ts";
 import type { TimeInterval, } from "../time/time-interval.ts";
 import type { IntervalList, } from "../time/interval-list.ts";
 import type { CostEvent, } from "./cost-event.ts";
+import type { Instant, PlainDate, ZonedDateTime, } from "../time/temporal.ts";
 
 /**
  * The project surface the model entities depend on.
@@ -33,6 +33,14 @@ export interface ProjectLike {
   get(name: string,): unknown;
   /** Writes a project attribute. */
   set(name: string, value: unknown,): void;
+  /** Explicit IANA timezone used for project date-time values. */
+  readonly timezone: string;
+  /** Current project instant. */
+  readonly now: Instant;
+  /** First project date-time, or `null` when unset. */
+  readonly start: ZonedDateTime | null;
+  /** Last project date-time, or `null` when unset. */
+  readonly end: ZonedDateTime | null;
   /** Registers a scenario given by its id pair. */
   addScenario(scenario: { id: string; fullId: string },): void;
   /** Registers a scenario node. */
@@ -107,7 +115,7 @@ export interface ProjectLike {
   material(id: string,): Material | null;
 
   /**
-   * Converts a `TjTime` date to its scheduling slot index.
+   * Converts an absolute, zoned, or calendar date to its scheduling slot index.
    *
    * Used by `TaskScenario.prepareScheduling()` to compute the index of the
    * current day.
@@ -118,15 +126,18 @@ export interface ProjectLike {
    *   when `false` such a date is an error. Bookings pass `false` so they are
    *   not silently moved to the project edge.
    */
-  dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
+  dateToIdx(
+    date: Instant | ZonedDateTime | PlainDate,
+    forceIntoProject?: boolean,
+  ): number;
 
   /**
-   * Converts a slot index back to a `TjTime` date.
+   * Converts a slot index back to a date-time in the project timezone.
    *
    * Used by `TaskScenario.schedule()` and `propagateDate()` while dates are
    * propagated along the dependency graph.
    */
-  idxToDate(sbIdx: number,): TjTime;
+  idxToDate(sbIdx: number,): ZonedDateTime;
 
   /**
    * Whether any resource is still available in the given slot.

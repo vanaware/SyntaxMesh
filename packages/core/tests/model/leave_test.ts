@@ -17,10 +17,13 @@ import {
   LeaveTypes,
 } from "../../src/model/leave.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
-const iv = (a: string, b: string,) => new TimeInterval(D(a,), D(b,),);
+const D = (s: string,) => parseTjDate(s, "UTC",);
+const PD = (s: string,) => temporal.PlainDate.from(s,);
+const iv = (a: string, b: string,) =>
+  new TimeInterval(D(a,).toInstant(), D(b,).toInstant(),);
 
 describe("Leave (16.4.1)", () => {
   it("guarda tipo, intervalo e motivo", () => {
@@ -125,91 +128,91 @@ describe("LeaveList (16.4.2)", () => {
 
 describe("LeaveAllowance (16.4.3)", () => {
   it("guarda tipo, data e slots", () => {
-    const a = new LeaveAllowance("annual", D("2026-01-01",), 10,);
+    const a = new LeaveAllowance("annual", PD("2026-01-01",), 10,);
     assertEquals(a.type, "annual",);
     assertEquals(a.slots, 10,);
-    assertEquals(a.date.compareTo(D("2026-01-01",),), 0,);
+    assertEquals(a.date.equals(PD("2026-01-01",),), true,);
   });
 
   it("aceita slots negativos (expiração)", () => {
-    const a = new LeaveAllowance("annual", D("2026-01-01",), -4,);
+    const a = new LeaveAllowance("annual", PD("2026-01-01",), -4,);
     assertEquals(a.slots, -4,);
   });
 
   it("rejeita tipo desconhecido", () => {
     assertThrows(
-      () => new LeaveAllowance("vacation", D("2026-01-01",), 10,),
+      () => new LeaveAllowance("vacation", PD("2026-01-01",), 10,),
       Error,
       "Unsupported leave type vacation",
     );
   });
 
   it("to_s imprime tipo, data e slots", () => {
-    const a = new LeaveAllowance("annual", D("2026-01-01",), 10,);
-    assertEquals(a.to_s(), "annual 2026-01-01-00:00-+0000 10",);
+    const a = new LeaveAllowance("annual", PD("2026-01-01",), 10,);
+    assertEquals(a.to_s(), "annual 2026-01-01 10",);
   });
 });
 
 describe("LeaveAllowanceList (16.4.3)", () => {
   it("balance soma os slots do tipo", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("annual", D("2026-01-01",), 10,),);
+    list.push(new LeaveAllowance("annual", PD("2026-01-01",), 10,),);
     assertEquals(
-      list.balance("annual", D("2025-12-31",), D("2026-12-31",),),
+      list.balance("annual", PD("2025-12-31",), PD("2026-12-31",),),
       10,
     );
   });
 
   it("balance filtra por tipo", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("annual", D("2026-01-01",), 10,),);
-    list.push(new LeaveAllowance("sick", D("2026-01-02",), 3,),);
+    list.push(new LeaveAllowance("annual", PD("2026-01-01",), 10,),);
+    list.push(new LeaveAllowance("sick", PD("2026-01-02",), 3,),);
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2026-02-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2026-02-01",),),
       10,
     );
     assertEquals(
-      list.balance("sick", D("2026-01-01",), D("2026-02-01",),),
+      list.balance("sick", PD("2026-01-01",), PD("2026-02-01",),),
       3,
     );
   });
 
   it("balance usa [start, end) — end é exclusivo", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("annual", D("2026-01-01",), 10,),);
-    list.push(new LeaveAllowance("annual", D("2026-02-01",), 5,),);
+    list.push(new LeaveAllowance("annual", PD("2026-01-01",), 10,),);
+    list.push(new LeaveAllowance("annual", PD("2026-02-01",), 5,),);
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2026-02-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2026-02-01",),),
       10,
     );
     assertEquals(
-      list.balance("annual", D("2026-02-01",), D("2026-03-01",),),
+      list.balance("annual", PD("2026-02-01",), PD("2026-03-01",),),
       5,
     );
     // start é inclusivo.
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2026-03-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2026-03-01",),),
       15,
     );
   });
 
   it("slots negativos subtraem do saldo", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("annual", D("2026-01-01",), 10,),);
-    list.push(new LeaveAllowance("annual", D("2026-06-01",), -4,),);
+    list.push(new LeaveAllowance("annual", PD("2026-01-01",), 10,),);
+    list.push(new LeaveAllowance("annual", PD("2026-06-01",), -4,),);
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2027-01-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2027-01-01",),),
       6,
     );
   });
 
   it("soma múltiplas provisões do mesmo tipo", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("special", D("2026-01-01",), 2,),);
-    list.push(new LeaveAllowance("special", D("2026-02-01",), 3,),);
-    list.push(new LeaveAllowance("special", D("2026-03-01",), 5,),);
+    list.push(new LeaveAllowance("special", PD("2026-01-01",), 2,),);
+    list.push(new LeaveAllowance("special", PD("2026-02-01",), 3,),);
+    list.push(new LeaveAllowance("special", PD("2026-03-01",), 5,),);
     assertEquals(
-      list.balance("special", D("2026-01-01",), D("2026-12-31",),),
+      list.balance("special", PD("2026-01-01",), PD("2026-12-31",),),
       10,
     );
   });
@@ -217,12 +220,12 @@ describe("LeaveAllowanceList (16.4.3)", () => {
   it("lista vazia e janela sem provisões devolvem 0", () => {
     const list = new LeaveAllowanceList();
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2027-01-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2027-01-01",),),
       0,
     );
-    list.push(new LeaveAllowance("annual", D("2027-05-01",), 10,),);
+    list.push(new LeaveAllowance("annual", PD("2027-05-01",), 10,),);
     assertEquals(
-      list.balance("annual", D("2026-01-01",), D("2027-01-01",),),
+      list.balance("annual", PD("2026-01-01",), PD("2027-01-01",),),
       0,
     );
   });
@@ -230,7 +233,7 @@ describe("LeaveAllowanceList (16.4.3)", () => {
   it("balance rejeita tipo desconhecido", () => {
     const list = new LeaveAllowanceList();
     assertThrows(
-      () => list.balance("vacation", D("2026-01-01",), D("2027-01-01",),),
+      () => list.balance("vacation", PD("2026-01-01",), PD("2027-01-01",),),
       Error,
       "Unsupported leave type vacation",
     );
@@ -238,12 +241,12 @@ describe("LeaveAllowanceList (16.4.3)", () => {
 
   it("to_tjp emite uma provisão por linha", () => {
     const list = new LeaveAllowanceList();
-    list.push(new LeaveAllowance("annual", D("2026-01-01",), 10,),);
-    list.push(new LeaveAllowance("sick", D("2026-02-01",), -2,),);
+    list.push(new LeaveAllowance("annual", PD("2026-01-01",), 10,),);
+    list.push(new LeaveAllowance("sick", PD("2026-02-01",), -2,),);
     assertEquals(
       list.to_tjp(),
-      "annual 2026-01-01-00:00-+0000 10,\n" +
-        "sick 2026-02-01-00:00-+0000 -2",
+      "annual 2026-01-01 10,\n" +
+        "sick 2026-02-01 -2",
     );
   });
 

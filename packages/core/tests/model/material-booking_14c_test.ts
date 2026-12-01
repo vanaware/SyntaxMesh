@@ -16,9 +16,10 @@ import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { MaterialBooking, } from "../../src/model/material-booking.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (value: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${value}T00:00:00Z[UTC]`,);
 
 describe("14C.11.3 MaterialBooking", () => {
   it("rejeita quantidade negativa e preserva quantidade/data", () => {
@@ -40,7 +41,7 @@ describe("14C.11.3 MaterialBooking", () => {
     assertEquals(booking.material, steel,);
     assertEquals(booking.taskId, "t1",);
     assertEquals(booking.quantity, 4,);
-    assertEquals(booking.date.toSeconds(), D("2026-01-05",).toSeconds(),);
+    assertEquals(booking.date.equals(D("2026-01-05",).toPlainDate(),), true,);
     assertEquals(booking.unitPrice, undefined,);
     assertEquals(booking.task, null,);
   });

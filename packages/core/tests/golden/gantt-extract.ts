@@ -142,13 +142,15 @@ function lineSnapshot(line: GanttLine,): LineSnapshot {
 }
 
 /**
- * Segundos inteiros de uma data, como `TjTime#to_i` do Ruby (`localtime.to_i`
- * trunca a fração). A margem de `adjustColumnPeriod` tem .5s em alguns casos,
- * então os `TjTime` do chart podem carregar fração — o golden registra o
- * truncamento.
+ * Segundos inteiros de uma data canônica, como `LegacyTime#to_i` do Ruby
+ * (`localtime.to_i` trunca a fração). A margem de `adjustColumnPeriod` tem .5s
+ * em alguns casos, então as `ZonedDateTime` do chart podem carregar fração — o
+ * golden registra o truncamento.
  */
-function dateSeconds(t: { toSeconds(): number },): number {
-  return Math.trunc(t.toSeconds(),);
+function dateSeconds(
+  t: { toInstant(): { epochMilliseconds: number } },
+): number {
+  return Math.trunc(t.toInstant().epochMilliseconds / 1000,);
 }
 
 /** Snapshot de um `GanttChart` já completo. */

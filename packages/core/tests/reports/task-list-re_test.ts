@@ -16,7 +16,6 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import type { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import type { PropertyList, } from "../../src/model/property-list.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
@@ -32,6 +31,7 @@ import {
 } from "../../src/model/report-content.ts";
 import { ReportTableCell, } from "../../src/reports/report-table-cell.ts";
 import type { XMLElementLike, } from "../../src/xml/xml-element-like.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Subclasse que expõe a tabela e os protegidos usados nos testes. */
 class TestTaskListRE extends TaskListRE {
@@ -81,8 +81,8 @@ describe("TaskListRE (14.14)", () => {
     project = createTestProject(2,);
     report = new Report(project, "tl", "tl.html", null,);
     report.typeSpec = ReportType.TaskReport;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     if (columns.length > 0) report.set("columns", columns,);
     project.reportContexts.push(new ReportContext(project, report,),);
@@ -295,7 +295,7 @@ describe("TaskListRE (14.14)", () => {
       // O `now` do chart vem do projeto por herança de atributos. Aqui o
       // relatório é criado à mão (sem `inheritAttributes`), então o valor é
       // definido explicitamente — igual ao que o parse real entrega.
-      report.set("now", TjTime.fromString("2026-06-01",),);
+      report.set("now", parseTjDate("2026-06-01", "UTC",),);
       new Task(project, "t1", "T1", null,);
       re.generateIntermediateFormat();
       const table = re.getTable()!;

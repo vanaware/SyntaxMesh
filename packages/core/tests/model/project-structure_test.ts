@@ -1,5 +1,10 @@
 import { beforeEach, describe, it, } from "@std/testing/bdd";
-import { assert, assertEquals, assertExists, } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertExists,
+  assertInstanceOf,
+} from "@std/assert";
 import { Project, } from "../../src/model/project.ts";
 import { Scenario, } from "../../src/model/scenario.ts";
 import { Task, } from "../../src/model/task.ts";
@@ -7,12 +12,21 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Account, } from "../../src/model/account.ts";
 import { Shift, } from "../../src/model/shift.ts";
 import { Report, } from "../../src/model/report.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 describe("Project structure", () => {
   let project: Project;
 
   beforeEach(() => {
     project = new Project("test-project", "Test Project", "1.0.0",);
+    project.set(
+      "start",
+      temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",),
+    );
+    project.set(
+      "end",
+      temporal.ZonedDateTime.from("2026-12-31T00:00:00Z[UTC]",),
+    );
   },);
 
   it("constructor initializes PropertySets", () => {
@@ -60,11 +74,13 @@ describe("Project structure", () => {
   });
 
   it("get/set attribute access", () => {
-    project.set("start", "2026-01-01",);
-    assertEquals(project.get("start",), "2026-01-01",);
+    const start = temporal.ZonedDateTime.from("2026-02-01T00:00:00Z[UTC]",);
+    const end = temporal.ZonedDateTime.from("2026-11-30T00:00:00Z[UTC]",);
+    project.set("start", start,);
+    assertEquals(project.start, start,);
 
-    project.set("end", "2026-12-31",);
-    assertEquals(project.get("end",), "2026-12-31",);
+    project.set("end", end,);
+    assertEquals(project.end, end,);
 
     const nonExistent = project.get("nonexistent",);
     assertEquals(nonExistent, undefined,);
@@ -166,10 +182,11 @@ describe("Project structure", () => {
     assertEquals(dailyLoad, 1,);
   });
 
-  it("idxToDate returns TjTime", () => {
+  it("idxToDate returns a ZonedDateTime in the project timezone", () => {
     const date = project.idxToDate(0,);
-    assertExists(date,);
-    assertEquals(date.toString(), "2026-01-01",);
+    assertInstanceOf(date, temporal.ZonedDateTime,);
+    assertEquals(date.timeZoneId, "UTC",);
+    assertEquals(date.toInstant().toString(), "2026-01-01T00:00:00Z",);
   });
 
   it("dateToIdx converts correctly", () => {

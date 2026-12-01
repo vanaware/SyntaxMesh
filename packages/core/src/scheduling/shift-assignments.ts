@@ -1,6 +1,7 @@
-import { TjArgumentError, TjTime, } from "../time/tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 import { Scoreboard, } from "../time/scoreboard.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
+import { type Instant, temporal, } from "../time/temporal.ts";
 import { IntervalList, } from "../time/interval-list.ts";
 import { ShiftScenario, } from "../model/shift-scenario.ts";
 import { Resource, } from "../model/resource.ts";
@@ -14,6 +15,17 @@ import {
   LEAVE_TYPES,
   packLeaveType,
 } from "../time/scoreboard-bits.ts";
+
+/** Reads an Instant project bound while the project facade is still temporary. */
+function projectBound(value: unknown,): Instant | null {
+  if (value instanceof temporal.Instant) {
+    return value;
+  }
+  if (value instanceof temporal.ZonedDateTime) {
+    return value.toInstant();
+  }
+  return null;
+}
 
 /**
  * Assignment of a shift to one time interval.
@@ -47,8 +59,8 @@ export class ShiftAssignment {
    */
   hashKey(): string {
     const projectId = projectObjectId(this.shiftScenario.project,);
-    const start = this.interval.start.toSeconds();
-    const end = this.interval.end.toSeconds();
+    const start = this.interval.start.epochNanoseconds.toString();
+    const end = this.interval.end.epochNanoseconds.toString();
     return `${projectId}|${this.shiftScenario.scenarioIndex}|${start}|${end}`;
   }
 
@@ -81,7 +93,7 @@ export class ShiftAssignment {
    * @param date Date to test.
    * @returns `true` when the date is covered by a replacing shift.
    */
-  replace(date: TjTime,): boolean {
+  replace(date: Instant,): boolean {
     return this.assigned(date,) && this.shiftScenario.replace();
   }
 
@@ -91,9 +103,8 @@ export class ShiftAssignment {
    * @param date Date to test.
    * @returns `true` when `date` is in `[start, end)`.
    */
-  assigned(date: TjTime,): boolean {
-    return date.greaterThanOrEqual(this.interval.start,) &&
-      date.lessThan(this.interval.end,);
+  assigned(date: Instant,): boolean {
+    return this.interval.contains(date,);
   }
 
   /**
@@ -102,7 +113,7 @@ export class ShiftAssignment {
    * @param date Date to test.
    * @returns `true` when the shift is on duty at `date`.
    */
-  onShift(date: TjTime,): boolean {
+  onShift(date: Instant,): boolean {
     return this.shiftScenario.onShift(date,);
   }
 
@@ -112,7 +123,7 @@ export class ShiftAssignment {
    * @param date Date to test.
    * @returns `true` when the shift marks a leave at `date`.
    */
-  onLeave(date: TjTime,): boolean {
+  onLeave(date: Instant,): boolean {
     return this.shiftScenario.onLeave(date,);
   }
 
@@ -237,8 +248,8 @@ export class ShiftAssignments {
       return cached;
     }
 
-    // Convert idx to TjTime (as in Ruby: getSbSlot uses the slot date).
-    const date = TjTime.fromDate(this.scoreboard.idxToDate(idx,),);
+    // Compute the lazy encoding from the exact scoreboard slot instant.
+    const date = this.scoreboard.idxToDate(idx,);
 
     // Compute the lazy encoding
     let val = 0;
@@ -347,7 +358,7 @@ export class ShiftAssignments {
 
     // Sort assignments by interval.start (in place, as in Ruby)
     this.assignments.sort((a, b,) =>
-      a.interval.start.toSeconds() - b.interval.start.toSeconds()
+      temporal.Instant.compare(a.interval.start, b.interval.start,)
     );
 
     const parts = this.assignments.map((a,) => a.hashKey());
@@ -394,16 +405,9 @@ export class ShiftAssignments {
       throw new TjArgumentError("Project must be set to create scoreboard",);
     }
 
-    const startRaw = this.project.get("start",);
-    const endRaw = this.project.get("end",);
+    const start = projectBound(this.project.get("start",),);
+    const end = projectBound(this.project.get("end",),);
     const granularity = this.project.get("scheduleGranularity",) as number;
-
-    const start = startRaw instanceof TjTime
-      ? new Date(startRaw.toSeconds() * 1000,)
-      : startRaw as Date;
-    const end = endRaw instanceof TjTime
-      ? new Date(endRaw.toSeconds() * 1000,)
-      : endRaw as Date;
 
     if (!start || !end || !granularity) {
       throw new TjArgumentError(

@@ -12,19 +12,30 @@ import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 
 import { AppConfig, } from "../../src/app-config.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Event, } from "../../src/ical/event.ts";
 import { foldLines, ICalendar, } from "../../src/ical/i-calendar.ts";
 import { Journal, } from "../../src/ical/journal.ts";
 import { Todo, } from "../../src/ical/todo.ts";
 
+/** Unix epoch seconds → canonical UTC `ZonedDateTime` (replaces `LegacyTime.fromSeconds`). */
+const zoned = (epochSeconds: number,): ZonedDateTime =>
+  instantToZonedDateTime(
+    temporal.Instant.fromEpochMilliseconds(epochSeconds * 1000,),
+    "UTC",
+  );
+
 const DOC_TIME = 1767312240; // 2026-01-02T00:04:00Z
-const START = TjTime.fromSeconds(1767283200,); // 2026-01-01T16:00:00Z
-const END = TjTime.fromSeconds(1767369600,); // 2026-01-02T16:00:00Z
+const START = zoned(1767283200,); // 2026-01-01T16:00:00Z
+const END = zoned(1767369600,); // 2026-01-02T16:00:00Z
 
 function doc(): ICalendar {
   const ical = new ICalendar("p",);
-  ical.creationDate = TjTime.fromSeconds(DOC_TIME,);
+  ical.creationDate = zoned(DOC_TIME,);
   ical.lastModified = ical.creationDate;
   return ical;
 }
@@ -104,11 +115,11 @@ describe("ICalendar#dateTime (17.5.4.2)", () => {
   });
 
   it("época Unix", () => {
-    assertEquals(doc().dateTime(TjTime.fromSeconds(0,),), "19700101T000000Z",);
+    assertEquals(doc().dateTime(zoned(0,),), "19700101T000000Z",);
   });
 
-  it("ignora a zona corrente do TjTime (sempre UTC)", () => {
-    const t = TjTime.fromSeconds(DOC_TIME,);
+  it("ignora a zona corrente do LegacyTime (sempre UTC)", () => {
+    const t = zoned(DOC_TIME,);
     assertEquals(doc().dateTime(t,), "20260102T000400Z",);
     assert(!doc().dateTime(t,).includes("-",),);
   });

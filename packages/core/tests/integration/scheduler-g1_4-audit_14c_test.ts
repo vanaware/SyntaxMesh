@@ -32,11 +32,11 @@ import { Resource, } from "../../src/model/resource.ts";
 import { TaskScenario, } from "../../src/model/task-scenario.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
 import { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import type { Project, } from "../../src/model/project.ts";
+import { parseTjDate, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
 
 /** Modelo agendável mínimo: 1 recurso full-time (24h/dia) e 1 tarefa de 16h. */
 function schedulableModel(): { project: Project; task: Task } {
@@ -58,8 +58,8 @@ describe("14C.12 — auditoria G1.4 do scheduler", () => {
   it("probe: modelo à mão recebe start/end e bookings (âncora do G1.4)", () => {
     const { project, task, } = schedulableModel();
     assertEquals(project.schedule(), true,);
-    const start = task.getForScenario("start", 0,) as TjTime | null;
-    const end = task.getForScenario("end", 0,) as TjTime | null;
+    const start = task.getForScenario("start", 0,) as ZonedDateTime | null;
+    const end = task.getForScenario("end", 0,) as ZonedDateTime | null;
     assert(start !== null, "start colocado",);
     assert(end !== null, "end colocado — o gap do G1.4 segue fechado",);
     // O esforço planejado foi integralmente consumido pelo loop de slots.

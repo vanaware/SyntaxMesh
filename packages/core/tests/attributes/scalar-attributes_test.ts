@@ -1,5 +1,11 @@
 import { beforeEach, describe, it, } from "@std/testing/bdd";
-import { assertEquals, assertThrows, } from "@std/assert";
+import {
+  assertEquals,
+  assertInstanceOf,
+  assertStrictEquals,
+  assertThrows,
+} from "@std/assert";
+import { assertType, type IsExact, } from "@std/testing/types";
 import { AttributeBase, } from "../../src/attributes/attribute-base.ts";
 import { AttributeDefinition, } from "../../src/attributes/attribute-definition.ts";
 import { AttributeType, } from "../../src/attributes/attribute-type.ts";
@@ -11,6 +17,14 @@ import { BooleanAttribute, } from "../../src/attributes/scalar/boolean-attribute
 import { SymbolAttribute, } from "../../src/attributes/scalar/symbol-attribute.ts";
 import { DateAttribute, } from "../../src/attributes/scalar/date-attribute.ts";
 import { DurationAttribute, } from "../../src/attributes/scalar/duration-attribute.ts";
+import { formatDuration, } from "../../src/attributes/scalar/duration-formatter.ts";
+import { TjArgumentError, } from "../../src/model/errors.ts";
+import {
+  type Duration,
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 
 class TestStringAttribute extends StringAttribute {
   constructor(
@@ -65,7 +79,7 @@ class TestSymbolAttribute extends SymbolAttribute {
 class TestDateAttribute extends DateAttribute {
   constructor(
     property: { id: string; name: string },
-    type: AttributeDefinition<string>,
+    type: AttributeDefinition<PlainDate | ZonedDateTime>,
     container: MockContainer,
   ) {
     super(property, type, container,);
@@ -75,7 +89,7 @@ class TestDateAttribute extends DateAttribute {
 class TestDurationAttribute extends DurationAttribute {
   constructor(
     property: { id: string; name: string },
-    type: AttributeDefinition<number>,
+    type: AttributeDefinition<Duration>,
     container: MockContainer,
   ) {
     super(property, type, container,);
@@ -233,7 +247,7 @@ describe("ScalarAttributes", () => {
   });
 
   describe("DateAttribute", () => {
-    let type: AttributeDefinition<string>;
+    let type: AttributeDefinition<PlainDate | ZonedDateTime>;
     let attr: TestDateAttribute;
 
     beforeEach(() => {
@@ -241,27 +255,62 @@ describe("ScalarAttributes", () => {
         "date",
         "Date",
         AttributeType.Date,
-        "",
+        null as unknown as PlainDate,
       );
       attr = new TestDateAttribute(property, type, container,);
     },);
 
-    it("to_s com valor", () => {
-      attr.set("2026-01-01",);
+    it("exposes only Temporal date values", () => {
+      assertType<
+        IsExact<
+          Parameters<DateAttribute["set"]>[0],
+          PlainDate | ZonedDateTime
+        >
+      >(true,);
+    });
+
+    it("stores a PlainDate without changing its identity", () => {
+      const value = temporal.PlainDate.from("2026-01-01",);
+
+      attr.set(value,);
+
+      assertStrictEquals(attr.get(), value,);
+      assertStrictEquals(container.getStore().get("date",), value,);
       assertEquals(attr.to_s(), "2026-01-01",);
+      assertEquals(attr.to_tjp(), "date 2026-01-01",);
     });
 
-    it("to_s sem valor retorna 'Error'", () => {
+    it("formats a ZonedDateTime using its own calendar date", () => {
+      const value = temporal.ZonedDateTime.from(
+        "2026-01-01T23:30:00-08:00[America/Los_Angeles]",
+      );
+
+      attr.set(value,);
+
+      assertStrictEquals(attr.get(), value,);
+      assertEquals(attr.to_s(), "2026-01-01",);
+      assertEquals(attr.to_tjp(), "date 2026-01-01",);
+    });
+
+    it("keeps legacy parser strings readable during the migration", () => {
+      attr.set("2026-01-01" as unknown as PlainDate,);
+
+      assertEquals(attr.to_s(), "2026-01-01",);
+      assertEquals(attr.to_tjp(), "date 2026-01-01",);
+    });
+
+    it("renders an unset value without a null literal", () => {
       assertEquals(attr.to_s(), "Error",);
+      assertEquals(attr.to_tjp(), "date ",);
     });
 
-    it("tjpId é 'date'", () => {
+    it("tjpId is 'date'", () => {
       assertEquals(DateAttribute.tjpId, "date",);
     });
   });
 
   describe("DurationAttribute", () => {
-    let type: AttributeDefinition<number>;
+    let type: AttributeDefinition<Duration>;
     let attr: TestDurationAttribute;
 
     beforeEach(() => {
@@ -269,23 +318,99 @@ describe("ScalarAttributes", () => {
         "duration",
         "Duration",
         AttributeType.Duration,
-        0,
+        null as unknown as Duration,
       );
       attr = new TestDurationAttribute(property, type, container,);
     },);
 
-    it("to_s sem query", () => {
-      attr.set(8,);
-      assertEquals(attr.to_s(), "8",);
+    it("exposes only Temporal duration values", () => {
+      assertType<
+        IsExact<Parameters<DurationAttribute["set"]>[0], Duration>
+      >(true,);
     });
 
-    it("to_tjp", () => {
-      attr.set(8,);
+    it("stores a Duration without changing its identity", () => {
+      const value = temporal.Duration.from({ hours: 8, },);
+
+      attr.set(value,);
+
+      assertStrictEquals(attr.get(), value,);
+      assertStrictEquals(container.getStore().get("duration",), value,);
+      assertEquals(attr.to_s(), "8h",);
       assertEquals(attr.to_tjp(), "duration 8h",);
     });
 
-    it("tjpId é 'duration'", () => {
+    it("formats composite durations for display and TJP output", () => {
+      attr.set(
+        temporal.Duration.from({ hours: 1, minutes: 30, seconds: 45, },),
+      );
+
+      assertEquals(attr.to_s(), "1h30m45s",);
+      assertEquals(attr.to_tjp(), "duration 1h30m45s",);
+    });
+
+    it("keeps legacy parser slot counts readable during the migration", () => {
+      attr.set(8 as unknown as Duration,);
+
+      assertEquals(attr.to_s(), "8",);
+      assertEquals(attr.to_tjp(), "duration 8h",);
+    });
+
+    it("renders an unset value as empty text", () => {
+      assertEquals(attr.to_s(), "",);
+      assertEquals(attr.to_tjp(), "duration ",);
+    });
+
+    it("tjpId is 'duration'", () => {
       assertEquals(DurationAttribute.tjpId, "duration",);
+    });
+  });
+
+  describe("formatDuration", () => {
+    it("accepts only Temporal durations", () => {
+      assertType<
+        IsExact<Parameters<typeof formatDuration>[0], Duration>
+      >(true,);
+    });
+
+    it("formats exact durations compactly", () => {
+      const cases: Array<[Duration, string,]> = [
+        [temporal.Duration.from({ hours: 8, },), "8h",],
+        [
+          temporal.Duration.from({ hours: 1, minutes: 30, seconds: 45, },),
+          "1h30m45s",
+        ],
+        [temporal.Duration.from({ minutes: 5, },), "5m",],
+        [temporal.Duration.from({ seconds: 45, },), "45s",],
+        [temporal.Duration.from({ days: 1, hours: 2, },), "26h",],
+        [temporal.Duration.from({ seconds: 0, },), "0s",],
+        [
+          temporal.Duration.from({ hours: -1, minutes: -30, },),
+          "-1h30m",
+        ],
+      ];
+
+      for (const [duration, expected,] of cases) {
+        assertEquals(formatDuration(duration,), expected,);
+      }
+    });
+
+    it("rejects calendar durations without a relative date", () => {
+      assertThrows(
+        () => formatDuration(temporal.Duration.from({ months: 1, },),),
+        TjArgumentError,
+      );
+      assertThrows(
+        () => formatDuration(temporal.Duration.from({ years: 1, },),),
+        TjArgumentError,
+      );
+    });
+
+    it("rejects non-Temporal input", () => {
+      assertThrows(
+        () => formatDuration(8 as unknown as Duration,),
+        TjArgumentError,
+      );
     });
   });
 });

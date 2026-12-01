@@ -9,8 +9,16 @@
  */
 
 import { beforeEach, describe, it, } from "@std/testing/bdd";
-import { assert, assertEquals, } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertInstanceOf,
+  assertStrictEquals,
+} from "@std/assert";
+import { assertType, type IsExact, } from "@std/testing/types";
 import { FileList, FileRecord, } from "../../src/utils/file-list.ts";
+import { type Instant, temporal, } from "../../src/time/temporal.ts";
+import { TestClock, } from "../time/test-clock.ts";
 
 describe("FileRecord (16.7.1–16.7.4)", () => {
   it("guarda o nome recebido", () => {
@@ -25,16 +33,36 @@ describe("FileRecord (16.7.1–16.7.4)", () => {
     assertEquals(r.name === name, true,);
   });
 
+  it("expõe mtime como Instant do relógio padrão", () => {
+    type ExpectedFileRecordTemporalProperties = {
+      readonly mtime: Instant;
+    };
+
+    assertType<
+      IsExact<
+        Pick<FileRecord, "mtime">,
+        ExpectedFileRecordTemporalProperties
+      >
+    >(true,);
+    assertInstanceOf(new FileRecord("x.tjp",).mtime, temporal.Instant,);
+  });
+
+  it("usa o relógio Instant injetado", () => {
+    const clock = new TestClock("2026-01-15T12:00:00Z",);
+    const r = new FileRecord("x.tjp", clock.now,);
+
+    assertStrictEquals(r.mtime, clock.now(),);
+    assertEquals(r.mtime.toString(), "2026-01-15T12:00:00Z",);
+  });
+
   it("modified é sempre false no browser", () => {
     assertEquals(new FileRecord("x.tjp",).modified(), false,);
   });
 
-  it("modified continua false mesmo após passar o tempo", () => {
-    const r = new FileRecord("x.tjp",);
-    const before = Date.now();
-    while (Date.now() - before < 2) {
-      // espera o relógio andar (o Ruby compararia mtime > @mtime)
-    }
+  it("modified continua false após o relógio injetado avançar", () => {
+    const clock = new TestClock("2026-01-15T12:00:00Z",);
+    const r = new FileRecord("x.tjp", clock.now,);
+    clock.advance(temporal.Duration.from({ seconds: 2, },),);
     assertEquals(r.modified(), false,);
   });
 });
@@ -64,6 +92,23 @@ describe("FileList (16.7.5–16.7.8)", () => {
     list.add("a.tjp",);
     assertEquals(list.length, 1,);
     assertEquals([...list,], ["a.tjp",],);
+  });
+
+  it("add usa o relógio injetado em cada registro", () => {
+    const clock = new TestClock("2026-01-15T12:00:00Z",);
+    const timedList = new FileList(clock.now,);
+    timedList.add("a.tjp",);
+    clock.set("2026-01-15T12:00:01Z",);
+    timedList.add("b.tjp",);
+
+    assertEquals(
+      timedList.get("a.tjp",)!.mtime.toString(),
+      "2026-01-15T12:00:00Z",
+    );
+    assertEquals(
+      timedList.get("b.tjp",)!.mtime.toString(),
+      "2026-01-15T12:00:01Z",
+    );
   });
 
   it("add ignora o diretório corrente ('.')", () => {

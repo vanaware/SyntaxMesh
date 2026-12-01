@@ -12,6 +12,7 @@ import { describe, it, } from "@std/testing/bdd";
 import type { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { parseProject, PROJECT_HEADER, } from "./parse-helper.ts";
+import { type ZonedDateTime, } from "../../src/time/temporal.ts";
 
 /** Pega o Project resultante (lança se o parse não produziu um). */
 function project(out: ReturnType<typeof parseProject>,): Project {
@@ -92,6 +93,28 @@ describe("rule_taskScenarioAttributes (10.11.3.2)", () => {
       ),
     );
     assert(p.task("s",)!.getForScenario("start", 0,), "start definido",);
+  });
+
+  it("period converte os bounds Instant para a fronteira de scheduling", () => {
+    const p = project(
+      parseProject(
+        PROJECT_HEADER +
+          'task t "T" {\nperiod 2026-02-01 - 2026-02-03\n}\n',
+      ),
+    );
+    const task = p.task("t",)!;
+    assertEquals(
+      p.dateToIdx(
+        (task.getForScenario("start", 0,) as ZonedDateTime).toInstant(),
+      ),
+      31 * 24,
+    );
+    assertEquals(
+      p.dateToIdx(
+        (task.getForScenario("end", 0,) as ZonedDateTime).toInstant(),
+      ),
+      33 * 24,
+    );
   });
 });
 

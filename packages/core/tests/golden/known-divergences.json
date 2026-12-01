@@ -7,10 +7,24 @@
       "id": "perday_inclusive_semantics",
       "modifier": "perday",
       "timebasis": "duration",
-      "expected": "sintaxe-mesh: amount × (dias corridos TOCADOS pela tarefa, inclusive ambas as pontas)",
-      "tj3": "amount × (end.diff(start) / 86400) — days elapsed half-open",
-      "delta": "+1 amount quando a tarefa começa e termina a meia-noite UTC",
-      "justification": "§3.4.1 — 'distribuir por dias do período'. Para uma tarefa Mon-Fri o usuário espera 5 × perDayRate, não 4.",
+      "input": {
+        "start": "2026-01-05T00:00:00Z[UTC]",
+        "end": "2026-01-09T00:00:00Z[UTC]",
+        "amount": 100,
+        "modifier": "perday",
+        "timebasis": "duration"
+      },
+      "old": {
+        "engine": "tj3",
+        "value": 400,
+        "formula": "amount × elapsed calendar days (half-open)"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 500,
+        "formula": "amount × touched PlainDate days (inclusive)"
+      },
+      "rationale": "§3.4.1 — distribuir por dias do período. Para uma tarefa Mon-Fri o usuário espera 5 × perDayRate, não 4.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#341",
       "test_ref": "packages/core/tests/golden/timebasis-parity_golden_test.ts"
     },
@@ -18,10 +32,24 @@
       "id": "perweek_inclusive_semantics",
       "modifier": "perweek",
       "timebasis": "duration",
-      "expected": "sintaxe-mesh: amount × (dias corridos TOCADOS pela tarefa, inclusive ambas as pontas) / 7",
-      "tj3": "mapeia perweek X → perDiem X/7 (TjpSyntaxRules.rb:6292-6311); usa elapsed_seconds / 86400 (half-open) × X/7",
-      "delta": "razão inclusive/half-open: Mon-Fri → SM 5/7 × amount, tj3 4/7 × amount (razão 5/4)",
-      "justification": "§3.4.1 — mesma semântica inclusive do perday aplicada à razão semanal /7. Para uma tarefa Mon-Fri o usuário espera 5 dias de rate semanal, não 4.",
+      "input": {
+        "start": "2026-01-05T00:00:00Z[UTC]",
+        "end": "2026-01-09T00:00:00Z[UTC]",
+        "amount": 1000,
+        "modifier": "perweek",
+        "timebasis": "duration"
+      },
+      "old": {
+        "engine": "tj3",
+        "value": 571.4285714285714,
+        "formula": "perDiem(amount / 7) × 4 elapsed days"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 714.2857142857143,
+        "formula": "amount × 5 touched PlainDate days / 7"
+      },
+      "rationale": "§3.4.1 — a mesma semântica inclusiva do perday aplicada à razão semanal /7.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#341",
       "test_ref": "packages/core/tests/golden/timebasis-parity_golden_test.ts"
     },
@@ -29,10 +57,24 @@
       "id": "permonth_extension",
       "modifier": "permonth",
       "timebasis": "duration",
-      "expected": "proporcional: amount × elegíveis ∩ mês / elegíveis-do-mês (para cada mês coberto)",
-      "tj3": "não tem permonth; tj3 mapeia só onstart/onend/perday/perhour/perweek",
-      "delta": "SyntaxMesh extension — sem equivalente TJ",
-      "justification": "complemento2 §3.4.4; caso de uso real (aluguel mensal, assinaturas).",
+      "input": {
+        "start": "2026-11-02T00:00:00Z[UTC]",
+        "end": "2026-11-30T00:00:00Z[UTC]",
+        "amount": 2000,
+        "modifier": "permonth",
+        "timebasis": "length"
+      },
+      "old": {
+        "engine": "tj3",
+        "value": null,
+        "formula": "unsupported modifier"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 2000,
+        "formula": "amount × eligible task days / eligible days in each covered month"
+      },
+      "rationale": "complemento2 §3.4.4 — extensão necessária para aluguel mensal e assinaturas.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#344",
       "test_ref": "packages/core/tests/accounting/extended-charge-timebasis_test.ts"
     },
@@ -40,10 +82,24 @@
       "id": "perhour_working_vs_elapsed",
       "modifier": "perhour",
       "timebasis": "duration",
-      "expected": "amount × horas ÚTEIS do período (independente do timebasis — propriedade 8 §2.7)",
-      "tj3": "mapeia perhour X → perDiem X × 24; usa horas de relógio × dias elapsed",
-      "delta": "diferente por design: SM usa workingHoursPerDay do projeto (default 8), tj3 usa 24",
-      "justification": "complemento2 §2.7 propriedade 8 — perhour é SEMPRE horas úteis, não horas de relógio. Convenção correta para 'custo por hora trabalhada'.",
+      "input": {
+        "start": "2026-01-05T00:00:00Z[UTC]",
+        "end": "2026-01-11T00:00:00Z[UTC]",
+        "amount": 10,
+        "modifier": "perhour",
+        "workingHoursPerDay": 8
+      },
+      "old": {
+        "engine": "tj3",
+        "value": 1440,
+        "formula": "perDiem(amount × 24) × 6 elapsed days"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 400,
+        "formula": "amount × 5 working days × 8 working hours"
+      },
+      "rationale": "complemento2 §2.7 propriedade 8 — perhour usa sempre horas úteis, não horas de relógio.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#27",
       "test_ref": "packages/core/tests/accounting/extended-charge-timebasis_test.ts"
     },
@@ -51,10 +107,26 @@
       "id": "length_mode_task_only",
       "modifier": "all",
       "timebasis": "length",
-      "expected": "dias elegíveis = dias ÚTEIS do shift/projeto SEM leaves de recurso (task-centric)",
-      "tj3": "não tem length mode para charge",
-      "delta": "SyntaxMesh extension — modo length só existe em SM",
-      "justification": "complemento2 §2.7 propriedade 5 — charge/material são task-centric; leaves de recurso nunca entram.",
+      "input": {
+        "start": "2026-01-05T00:00:00Z[UTC]",
+        "end": "2026-01-09T00:00:00Z[UTC]",
+        "amount": 100,
+        "modifier": "perday",
+        "timebasis": "length",
+        "projectLeave": "2026-01-07",
+        "resourceLeave": null
+      },
+      "old": {
+        "engine": "tj3",
+        "value": null,
+        "formula": "no charge length mode"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 400,
+        "formula": "amount × task-calendar working days excluding project or shift leaves"
+      },
+      "rationale": "complemento2 §2.7 propriedade 5 — charge/material são task-centric; leaves de recurso nunca entram.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#27",
       "test_ref": "packages/core/tests/accounting/extended-charge-timebasis_test.ts"
     },
@@ -62,10 +134,25 @@
       "id": "distribution_last_block_absorbs_remainder",
       "modifier": "distribution",
       "timebasis": "any",
-      "expected": "N blocos consecutivos; os primeiros N-1 têm tamanho floor(eligíveis/N); o último absorve o resto",
-      "tj3": "não tem distribution { frações }",
-      "delta": "SyntaxMesh extension",
-      "justification": "complemento2 §10.1 — decisão explícita registrada na fase 10 complemento.",
+      "input": {
+        "start": "2026-01-05T00:00:00Z[UTC]",
+        "end": "2026-01-09T00:00:00Z[UTC]",
+        "amount": 1000,
+        "fractions": [0.2, 0.3, 0.5],
+        "eligibleDays": 5
+      },
+      "old": {
+        "engine": "tj3",
+        "value": null,
+        "formula": "unsupported distribution block"
+      },
+      "new": {
+        "engine": "SyntaxMesh",
+        "value": 1000,
+        "blockSizes": [1, 1, 3],
+        "formula": "first N-1 blocks use floor(eligibleDays/N); the last block absorbs the remainder"
+      },
+      "rationale": "complemento2 §10.1 — o último bloco absorve o resto para fechar a soma exata.",
       "spec_ref": "docs/syntaxmesh/fases/fase-10-complemento2.md#101",
       "test_ref": "packages/core/tests/accounting/distribution_test.ts"
     }

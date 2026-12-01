@@ -9,6 +9,7 @@
  */
 import type { PropertyTreeNode, } from "../../src/model/property-tree-node.ts";
 import type { Project, } from "../../src/model/project.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 // ---------------------------------------------------------------------------
 // Serialização determinística de valores de atributo
@@ -16,7 +17,13 @@ import type { Project, } from "../../src/model/project.ts";
 
 // lineNo/columnNo: offsets de tradução. hashKeyCache: memoização interna
 // de ShiftAssignments (contador global — varia com a ordem dos parses).
-const SKIP_KEYS = new Set(["lineNo", "columnNo", "hashKeyCache",],);
+// projectTimeZone: callback interno do Journal, não dado estrutural.
+const SKIP_KEYS = new Set([
+  "lineNo",
+  "columnNo",
+  "hashKeyCache",
+  "projectTimeZone",
+],);
 
 function isAttributeLike(v: unknown,): v is { value: unknown } {
   const c = v as Record<string, unknown>;
@@ -38,11 +45,23 @@ export function serializeValue(v: unknown, seen = new WeakSet(),): string {
   if (typeof v === "function") return "fn";
   if (typeof v === "bigint") return `i:${String(v,)}`;
   if (v instanceof Date) return `d:${v.getTime()}`;
+  if (v instanceof temporal.Instant) {
+    return `instant:${v.epochNanoseconds.toString()}`;
+  }
+  if (v instanceof temporal.ZonedDateTime) {
+    return `zonedDateTime:${v.toString()}`;
+  }
+  if (v instanceof temporal.PlainTime) {
+    return `plainTime:${v.toString()}`;
+  }
+  if (v instanceof temporal.PlainDate) {
+    return `plainDate:${v.toString()}`;
+  }
   if (seen.has(v as object,)) return "cycle";
   seen.add(v as object,);
 
   const o = v as Record<string, unknown>;
-  // TjTime: epoch local (idêntico entre idiomas).
+  // LegacyTime: epoch local (idêntico entre idiomas).
   if (typeof o.toSeconds === "function" && typeof o.to_s === "function") {
     return `time:${(o as unknown as { toSeconds(): number }).toSeconds()}`;
   }

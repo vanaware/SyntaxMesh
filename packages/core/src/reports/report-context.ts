@@ -19,6 +19,7 @@ import { type Task, } from "../model/task.ts";
 import { type Resource, } from "../model/resource.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import { Query, } from "../query/query.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import type { AttributeBase, } from "../attributes/attribute-base.ts";
 import type { RealFormat, } from "../format/real-format.ts";
 
@@ -74,8 +75,8 @@ export class ReportContext {
       numberFormat: report.get("numberFormat",) as RealFormat | null,
       timeFormat: report.get("timeFormat",) as string | null,
       currencyFormat: report.get("currencyFormat",) as RealFormat | null,
-      start: report.get("start",) as never,
-      end: report.get("end",) as never,
+      start: queryDateFromLegacy(report.get("start",), project.timezone,),
+      end: queryDateFromLegacy(report.get("end",), project.timezone,),
       hideJournalEntry: report.get("hideJournalEntry",),
       // SyntaxMesh extension (14C.6.5): companions of `hideJournalEntry`.
       hideMaterial: report.get("hideMaterial",),

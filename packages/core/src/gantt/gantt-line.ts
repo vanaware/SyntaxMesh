@@ -28,20 +28,23 @@ import {
   lineToHTML as graphicsLineToHTML,
   rectToHTML as graphicsRectToHTML,
 } from "./html-graphics.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  type PlainDate,
+  type ZonedDateTime,
+  zonedLessThan,
+} from "../time/temporal.ts";
+import { TimeInterval, } from "../time/time-interval.ts";
 import type { ZoneRouter, } from "./gantt-router.ts";
 import { GanttMilestone, } from "./gantt-milestone.ts";
 import { GanttContainer, } from "./gantt-container.ts";
 import { GanttLoadStack, type LoadStackHost, } from "./gantt-load-stack.ts";
 import { GanttTaskBar, } from "./gantt-task-bar.ts";
 
-/** Interval returned by `collectTimeOffIntervals` (`[start, end]`). */
-export interface TimeOffInterval {
-  /** First instant of the off-time interval. */
-  readonly start: TjTime;
-  /** Last instant of the off-time interval. */
-  readonly end: TjTime;
-}
+/** Canonical half-open interval returned by `collectTimeOffIntervals`. */
+export type TimeOffInterval = TimeInterval;
 
 /** Subset of `*Scenario` used by `GanttLine` (Ruby `method_missing`). */
 export interface GanttLineScenario {
@@ -104,20 +107,19 @@ export interface GanttLineProperty {
 
 /** Project as seen by the line. */
 export interface GanttLineProject {
-  /**
-   * Ruby `project['start']` / `project['end']`.
-   *
-   * @param id Attribute id to read.
-   * @returns The attribute value.
-   */
-  get(id: string,): unknown;
+  /** First project date-time in the project timezone. */
+  readonly start: ZonedDateTime | null;
+  /** Last project date-time in the project timezone. */
+  readonly end: ZonedDateTime | null;
+  /** IANA name of the project timezone (canonical 25.6 boundary). */
+  readonly timezone: string;
   /**
    * Ruby `project.dateToIdx(date)`.
    *
    * @param date Date to convert.
    * @returns The slot index of the date.
    */
-  dateToIdx(date: TjTime,): number;
+  dateToIdx(date: Instant | ZonedDateTime | PlainDate,): number;
   /** Ruby `project.reportContexts` (used by `rollupTask`). */
   readonly reportContexts: ReadonlyArray<{
     readonly report: { get(id: string,): unknown };
@@ -144,7 +146,7 @@ export interface GanttLineHeader {
   /** X coordinates of the grid lines. */
   readonly gridLines: readonly number[];
   /** Start dates of the small-scale cells. */
-  readonly cellStartDates: readonly TjTime[];
+  readonly cellStartDates: readonly ZonedDateTime[];
   /** X of the "now" line, or `null` when outside the chart. */
   readonly nowLineX: number | null;
   /** X of the `markdate` line, or `null` when outside the chart. */
@@ -156,9 +158,9 @@ export interface GanttLineChart {
   /** Width of the chart, in pixels. */
   readonly width: number;
   /** First date of the reported period. */
-  readonly start: TjTime;
+  readonly start: ZonedDateTime;
   /** Last date of the reported period. */
-  readonly end: TjTime;
+  readonly end: ZonedDateTime;
   /** Header of the chart. */
   readonly header: GanttLineHeader;
   /** Current scale: only `minTimeOff` matters here. */
@@ -171,7 +173,7 @@ export interface GanttLineChart {
    * @param date Date to map onto the X axis.
    * @returns The X coordinate, in pixels.
    */
-  dateToX(date: TjTime,): number;
+  dateToX(date: ZonedDateTime,): number;
   /**
    * Ruby `chart.addLine(line)` (registers the line).
    *
@@ -463,16 +465,21 @@ export class GanttLine implements LoadStackHost {
     const property = this.property;
     const scopeProperty = this.scopeProperty;
     const scIdx = this.scenarioIdx;
-    const taskStart = (property.getForScenario("start", scIdx,) ??
-      project.get("start",)) as TjTime;
-    const taskEnd = (property.getForScenario("end", scIdx,) ??
-      project.get("end",)) as TjTime;
+    const tz = project.timezone;
+    const taskStart = queryDateFromLegacy(
+      property.getForScenario("start", scIdx,) ?? project.start,
+      tz,
+    )!;
+    const taskEnd = queryDateFromLegacy(
+      property.getForScenario("end", scIdx,) ?? project.end,
+      tz,
+    )!;
 
     if (scopeProperty) {
       // Task nested in a resource: load stack relative to the scope.
       let x: number | null = null;
-      let startDate: TjTime | null = null;
-      let endDate: TjTime | null = null;
+      let startDate: ZonedDateTime | null = null;
+      let endDate: ZonedDateTime | null = null;
       const categories: Array<string | null> = ["busy", null,];
 
       for (const date of this.chart.header.cellStartDates) {
@@ -487,23 +494,30 @@ export class GanttLine implements LoadStackHost {
         endDate = date;
 
         // Only stacks overlapping the scope task interval matter.
-        if (!taskStart.lessThan(endDate,) || !startDate.lessThan(taskEnd,)) {
+        if (
+          !zonedLessThan(taskStart, endDate,) ||
+          !zonedLessThan(startDate, taskEnd,)
+        ) {
           continue;
         }
-        if (startDate.lessThan(taskStart,) && taskStart.lessThan(endDate,)) {
+        if (
+          zonedLessThan(startDate, taskStart,) &&
+          zonedLessThan(taskStart, endDate,)
+        ) {
           // Aligns the left edge of the first stack with the scope start.
           startDate = taskStart;
           x = this.chart.dateToX(startDate,);
           w = xNew - x + 1;
         } else if (
-          startDate.lessThan(taskEnd,) && taskEnd.lessThan(endDate,)
+          zonedLessThan(startDate, taskEnd,) &&
+          zonedLessThan(taskEnd, endDate,)
         ) {
           // Aligns the right edge of the last stack with the scope end.
           endDate = taskEnd;
           w = this.chart.dateToX(endDate,) - x;
         }
-        const startIdx = project.dateToIdx(startDate,);
-        const endIdx = project.dateToIdx(endDate,);
+        const startIdx = project.dateToIdx(startDate.toInstant(),);
+        const endIdx = project.dateToIdx(endDate.toInstant(),);
         const scopeScenario = scopeProperty.scenarioData(scIdx,);
 
         const overallWork = scopeScenario.getEffectiveWork(startIdx, endIdx,) +
@@ -585,18 +599,23 @@ export class GanttLine implements LoadStackHost {
     const property = this.property;
     const scopeProperty = this.scopeProperty;
     const scIdx = this.scenarioIdx;
+    const tz = project.timezone;
 
     let categories: Array<string | null>;
-    let taskStart: TjTime | null = null;
-    let taskEnd: TjTime | null = null;
+    let taskStart: ZonedDateTime | null = null;
+    let taskEnd: ZonedDateTime | null = null;
 
     // Resource nested in a task: assigned to this task, to others, or free.
     if (scopeProperty) {
       categories = ["assigned", "busy", "free",];
-      taskStart = (scopeProperty.getForScenario("start", scIdx,) ??
-        project.get("start",)) as TjTime;
-      taskEnd = (scopeProperty.getForScenario("end", scIdx,) ??
-        project.get("end",)) as TjTime;
+      taskStart = queryDateFromLegacy(
+        scopeProperty.getForScenario("start", scIdx,) ?? project.start,
+        tz,
+      );
+      taskEnd = queryDateFromLegacy(
+        scopeProperty.getForScenario("end", scIdx,) ?? project.end,
+        tz,
+      );
 
       if (this.chart.table) {
         this.chart.table.legend.addGanttItem(
@@ -624,8 +643,8 @@ export class GanttLine implements LoadStackHost {
 
     // The last element of `cellStartDates` is the end of the last cell: the
     // shift guarantees each stack uses the [start, end] of its cell.
-    let startDate: TjTime | null = null;
-    let endDate: TjTime | null = null;
+    let startDate: ZonedDateTime | null = null;
+    let endDate: ZonedDateTime | null = null;
     for (const date of this.chart.header.cellStartDates) {
       if (endDate === null) {
         endDate = date;
@@ -637,14 +656,17 @@ export class GanttLine implements LoadStackHost {
       let values: number[];
       if (scopeProperty && taskStart && taskEnd) {
         // Only stacks overlapping the scope task interval matter.
-        if (!taskStart.lessThan(endDate,) || !startDate.lessThan(taskEnd,)) {
+        if (
+          !zonedLessThan(taskStart, endDate,) ||
+          !zonedLessThan(startDate, taskEnd,)
+        ) {
           continue;
         }
-        if (startDate.lessThan(taskStart,)) startDate = taskStart;
-        if (taskEnd.lessThan(endDate,)) endDate = taskEnd;
+        if (zonedLessThan(startDate, taskStart,)) startDate = taskStart;
+        if (zonedLessThan(taskEnd, endDate,)) endDate = taskEnd;
 
-        const startIdx = project.dateToIdx(startDate,);
-        const endIdx = project.dateToIdx(endDate,);
+        const startIdx = project.dateToIdx(startDate.toInstant(),);
+        const endIdx = project.dateToIdx(endDate.toInstant(),);
         const scenario = property.scenarioData(scIdx,);
 
         const taskWork = scenario.getEffectiveWork(
@@ -656,8 +678,8 @@ export class GanttLine implements LoadStackHost {
         const freeWork = scenario.getEffectiveFreeWork(startIdx, endIdx,);
         values = [taskWork, overallWork - taskWork, freeWork,];
       } else {
-        const startIdx = project.dateToIdx(startDate,);
-        const endIdx = project.dateToIdx(endDate,);
+        const startIdx = project.dateToIdx(startDate.toInstant(),);
+        const endIdx = project.dateToIdx(endDate.toInstant(),);
         const scenario = property.scenarioData(scIdx,);
 
         values = [
@@ -679,10 +701,11 @@ export class GanttLine implements LoadStackHost {
    * Only periods at least `minTimeOff` long for the scale are shown.
    */
   private generateTimeOffZones(): void {
-    const iv: TimeOffInterval = {
-      start: this.chart.start,
-      end: this.chart.end,
-    };
+    const tz = this.project.timezone;
+    const iv = new TimeInterval(
+      this.chart.start.toInstant(),
+      this.chart.end.toInstant(),
+    );
     const minTimeOff = this.chart.scale.minTimeOff;
     // Coarse scales (quarter/year) disable the zones.
     if (minTimeOff <= 0) return;
@@ -692,8 +715,15 @@ export class GanttLine implements LoadStackHost {
     // Converts dates into `[startX, width]`.
     const result: Array<[number, number,]> = [];
     for (const zone of zones) {
-      const s = this.chart.dateToX(zone.start,);
-      result.push([s, this.chart.dateToX(zone.end,) - s,],);
+      const s = this.chart.dateToX(
+        instantToZonedDateTime(zone.start, tz,),
+      );
+      result.push([
+        s,
+        this.chart.dateToX(
+          instantToZonedDateTime(zone.end, tz,),
+        ) - s,
+      ],);
     }
     this.timeOffZones = result;
   }

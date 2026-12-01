@@ -1,7 +1,7 @@
 import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 import { deepClone, } from "../../src/utils/deep-clone.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { RealFormat, } from "../../src/format/real-format.ts";
 import { Leave, LeaveAllowance, LeaveList, } from "../../src/model/leave.ts";
@@ -11,6 +11,7 @@ import {
 } from "../../src/model/alert-levels.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("deepClone", () => {
   it("clona primitivos", () => {
@@ -21,12 +22,23 @@ describe("deepClone", () => {
     assertEquals(deepClone(undefined,), undefined,);
   });
 
-  it("TjTime e RealFormat retornam mesma referência", () => {
-    const t = TjTime.fromString("2026-01-01",);
-    assertEquals(deepClone(t,), t,);
-
+  it("RealFormat retorna a mesma referência", () => {
     const rf = new RealFormat(["-", "", ",", ".", 2,],);
     assertEquals(deepClone(rf,), rf,);
+  });
+
+  it("valores Temporal imutáveis retornam a mesma referência", () => {
+    const values = [
+      temporal.Instant.from("2026-01-01T00:00:00Z",),
+      temporal.ZonedDateTime.from("2026-01-01T00:00:00+00:00[UTC]",),
+      temporal.PlainDate.from("2026-01-01",),
+      temporal.PlainDateTime.from("2026-01-01T00:00:00",),
+      temporal.PlainTime.from("00:00:00",),
+      temporal.Duration.from({ hours: 1, },),
+    ];
+    for (const value of values) {
+      assert(deepClone(value,) === value,);
+    }
   });
 
   it("objeto com método deepClone() chama o método", () => {
@@ -132,8 +144,12 @@ describe("deepClone", () => {
 });
 
 describe("deepClone — tipos da Fase 16 (16.13)", () => {
-  const D = (s: string,) => TjTime.fromString(s,);
-  const interval = () => new TimeInterval(D("2026-01-01",), D("2026-01-31",),);
+  const D = (s: string,) => parseTjDate(s, "UTC",);
+  const interval = () =>
+    new TimeInterval(
+      D("2026-01-01",).toInstant(),
+      D("2026-01-31",).toInstant(),
+    );
 
   it("Leave imutável devolve a mesma referência (16.13.1)", () => {
     const leave = new Leave("annual", interval(), "férias",);
@@ -142,7 +158,11 @@ describe("deepClone — tipos da Fase 16 (16.13)", () => {
   });
 
   it("LeaveAllowance imutável devolve a mesma referência (16.13.1)", () => {
-    const al = new LeaveAllowance("annual", D("2026-01-01",), 8,);
+    const al = new LeaveAllowance(
+      "annual",
+      temporal.PlainDate.from("2026-01-01",),
+      8,
+    );
     assertEquals(deepClone(al,), al,);
     assert(deepClone(al,) === al,);
   });

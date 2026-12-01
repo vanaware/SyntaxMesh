@@ -1,11 +1,12 @@
 import { ScenarioData, } from "./scenario-data.ts";
 import { type ProjectLike, } from "./project-like.ts";
-import { type TjTime, } from "../time/tj-time.ts";
+import { type Instant, temporal, } from "../time/temporal.ts";
 import { LeaveListAttribute, } from "../attributes/time-interval/leave-list-attribute.ts";
 import { WorkingHours, } from "../calendar/working-hours.ts";
 import { type PropertyTreeNode, } from "./property-tree-node.ts";
 import { type PropertyLike, } from "./property-like.ts";
 import { type AttributeBase, } from "../attributes/attribute-base.ts";
+import { TjArgumentError, } from "./errors.ts";
 
 /**
  * Scenario data of a {@link Shift}.
@@ -59,7 +60,10 @@ export class ShiftScenario extends ScenarioData {
    * @param date Date to test.
    * @see docs/taskjuggler/lib/taskjuggler/ShiftScenario.rb:onShift?
    */
-  onShift(date: TjTime,): boolean {
+  onShift(date: Instant,): boolean {
+    if (!(date instanceof temporal.Instant)) {
+      throw new TjArgumentError("Shift membership requires an Instant",);
+    }
     const wh = this.a("workinghours",);
     if (!wh) {
       return true;
@@ -82,9 +86,12 @@ export class ShiftScenario extends ScenarioData {
    * @param date Date to test.
    * @see docs/taskjuggler/lib/taskjuggler/ShiftScenario.rb:onLeave?
    */
-  onLeave(date: TjTime,): boolean {
+  onLeave(date: Instant,): boolean {
+    if (!(date instanceof temporal.Instant)) {
+      throw new TjArgumentError("Leave membership requires an Instant",);
+    }
     const leaves = this.a("leaves",) as Iterable<
-      { interval: { contains(d: TjTime,): boolean } }
+      { interval: { contains(d: Instant,): boolean } }
     >;
     if (!leaves) {
       return false;

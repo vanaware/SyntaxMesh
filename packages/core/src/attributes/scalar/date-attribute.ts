@@ -8,14 +8,22 @@ import { type PropertyLike, } from "../../model/property-like.ts";
 import { type AttributeContainer, } from "../attribute-container.ts";
 import { type AttributeDefinition, } from "../attribute-definition.ts";
 import { AttributeBase, } from "../attribute-base.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+  zonedDateTimeToPlainDate,
+} from "../../time/temporal.ts";
+
+/** Canonical values stored by a date attribute. */
+export type DateAttributeValue = PlainDate | ZonedDateTime;
 
 /**
  * Date scalar attribute.
  *
  * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:DateAttribute
  */
-export class DateAttribute extends AttributeBase<string> {
+export class DateAttribute extends AttributeBase<DateAttributeValue> {
   /**
    * Attribute type ID for DateAttribute.
    */
@@ -26,17 +34,18 @@ export class DateAttribute extends AttributeBase<string> {
    *
    * Ruby: `v.to_s(query ? query.timeFormat : '%Y-%m-%d')`. The port's `to_s()`
    * does not receive `query` — the `query.timeFormat` formatting already
-   * happens in the Query pipeline (`query.ts:345`, which calls
-   * `TjTime#to_s(timeFormat)` directly). Here, in the dump independent of the
-   * query, we apply the Ruby default (`%Y-%m-%d`) when the value is a
-   * `TjTime`; ISO strings already stored by the parser are returned verbatim.
+   * happens in the Query pipeline. Temporal values use their own calendar date;
+   * parser-owned strings retain their previous formatting until task 25.7.
    *
    * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:DateAttribute#to_s
    */
   override to_s(): string {
     const val = this.get() as unknown;
-    if (val instanceof TjTime) {
-      return val.to_s("%Y-%m-%d",);
+    if (val instanceof temporal.PlainDate) {
+      return val.toString();
+    }
+    if (val instanceof temporal.ZonedDateTime) {
+      return zonedDateTimeToPlainDate(val,).toString();
     }
     if (val) {
       return String(val,);
@@ -50,6 +59,7 @@ export class DateAttribute extends AttributeBase<string> {
    * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:DateAttribute#to_tjp
    */
   override to_tjp(): string {
-    return `${this.tjpId} ${this.get()}`;
+    const val = this.get();
+    return `${this.tjpId} ${val === null ? "" : this.to_s()}`;
   }
 }

@@ -4,7 +4,7 @@
  * @see docs/taskjuggler/lib/taskjuggler/ICalendar.rb:133-161
  */
 
-import { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 import { Component, } from "./component.ts";
 import type { ICalendar, } from "./i-calendar.ts";
 
@@ -14,7 +14,7 @@ import type { ICalendar, } from "./i-calendar.ts";
 export class Event extends Component {
   /** `@priority = 1` (unlike `Todo`, which uses 0). */
   priority: number = 1;
-  private readonly endDate: TjTime;
+  private readonly endDate: ZonedDateTime;
 
   /**
    * Creates an event and registers it in the document.
@@ -29,8 +29,8 @@ export class Event extends Component {
     ical: ICalendar,
     uid: string,
     summary: string,
-    startDate: TjTime,
-    endDate: TjTime,
+    startDate: ZonedDateTime,
+    endDate: ZonedDateTime,
   ) {
     super(ical, uid, summary, startDate,);
     ical.addEvent(this,);

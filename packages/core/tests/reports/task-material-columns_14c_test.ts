@@ -18,13 +18,13 @@ import { Task, } from "../../src/model/task.ts";
 import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { CostEvent, } from "../../src/model/cost-event.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { TaskListRE, } from "../../src/reports/task-list-re.ts";
 import type { ReportTableLine, } from "../../src/reports/report-table-line.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => parseTjDate(s, "UTC",);
 
 /** Relatório de tarefas com as colunas pedidas. */
 function makeReport(

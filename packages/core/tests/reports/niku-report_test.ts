@@ -17,7 +17,6 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import {
   NikuProject,
@@ -26,6 +25,7 @@ import {
 } from "../../src/reports/niku-report.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Subclasse que permite popular as estruturas internas sem parser. */
 class TestNikuReport extends NikuReport {
@@ -65,8 +65,8 @@ describe("NikuReport (14.20.1)", () => {
     project = createTestProject(1,);
     report = new Report(project, "niku", "niku.xml", null,);
     report.typeSpec = ReportType.Niku;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-02-01",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-02-01", "UTC",),);
     report.set("scenarios", [0,],);
     report.set("sortTasks", [],);
     report.set("sortResources", [],);

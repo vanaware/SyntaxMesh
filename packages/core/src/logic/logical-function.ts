@@ -30,14 +30,19 @@ import { Resource, } from "../model/resource.ts";
 import { Account, } from "../model/account.ts";
 import { Material, } from "../model/material.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import { TjTime, } from "../time/tj-time.ts";
 import type { MaterialAllocation, } from "../model/material-allocation.ts";
 import { NotYetImplementedError, } from "../model/errors.ts";
 import type { PropertyTreeNode, } from "../model/property-tree-node.ts";
 import type { Project, } from "../model/project.ts";
 import type { Query, } from "../query/query.ts";
 import type { LogicalExpression, } from "./logical-expression.ts";
-import { LogicalOperation, } from "./logical-operation.ts";
+import {
+  LogicalOperation,
+  parseLogicalDate,
+  toLogicalDate,
+} from "./logical-operation.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
+import { temporal, } from "../time/temporal.ts";
 
 /**
  * Functions faithful to TaskJuggler 3.8.4 (`LogicalFunction.rb::@@functions`).
@@ -569,12 +574,18 @@ export class LogicalFunction {
       this.arguments[0],
     );
     const q = this.query(expr,);
-    const iv1 = new TimeInterval(q.start, q.end,);
-    const tStart = task.getForScenario("start", scenarioIdx,) as TjTime | null;
-    const tEnd = task.getForScenario("end", scenarioIdx,) as TjTime | null;
+    const iv1 = new TimeInterval(q.start!.toInstant(), q.end!.toInstant(),);
+    const tStart = toLogicalDate(
+      task.getForScenario("start", scenarioIdx,),
+      project.timezone,
+    );
+    const tEnd = toLogicalDate(
+      task.getForScenario("end", scenarioIdx,),
+      project.timezone,
+    );
     // Helps to surface tasks whose scheduling failed.
     if (!tStart || !tEnd) return true;
-    const iv2 = new TimeInterval(tStart, tEnd,);
+    const iv2 = new TimeInterval(tStart.toInstant(), tEnd.toInstant(),);
     return iv1.overlaps(iv2,);
   }
 
@@ -787,31 +798,29 @@ export class LogicalFunction {
   }
 
   /**
-   * G1.2: date argument. The parser (`!date` in logic.ts:145) already delivers
-   * a `TjTime` aligned to the granularity; `"YYYY-MM-DD"` strings are accepted
-   * for convenience of programmatically built expressions.
+   * G1.2: date argument. Canonical inputs are `ZonedDateTime` or `Instant`;
+   * `"YYYY-MM-DD"` and TJP date-time strings are parsed in the project timezone.
+   * The parser still delivers legacy temporal values until task 25.7, so those
+   * values are normalized here as a temporary boundary adapter.
    *
    * @param expr Expression used to report the error.
    * @param raw Raw argument value.
-   * @returns The argument as a `TjTime`.
+   * @returns The argument as a project-zoned `ZonedDateTime`.
    */
-  private dateArg(expr: LogicalExpression, raw: unknown,): TjTime {
-    if (raw instanceof TjTime) return raw;
-    let t: TjTime | null = null;
-    try {
-      t = TjTime.fromString(String(raw,),);
-    } catch {
-      t = null;
+  private dateArg(expr: LogicalExpression, raw: unknown,): ZonedDateTime {
+    const timeZone = expr.query?.project?.timezone ?? "UTC";
+    const normalized = toLogicalDate(raw, timeZone,);
+    if (normalized) return normalized;
+    if (typeof raw === "string") {
+      try {
+        return parseLogicalDate(raw, timeZone,);
+      } catch {
+        // Fall through to the stable logical-expression diagnostic.
+      }
     }
-    // `fromString` does not throw for arbitrary words (e.g. "not-a-date"): it
-    // yields a TjTime with NaN seconds, so the result is validated explicitly.
-    // (2026-13-99 throws inside fromParts → caught above.)
-    if (t === null || !Number.isFinite(t.toSeconds(),)) {
-      return expr.error(
-        `Invalid date '${String(raw,)}' used for function ${this.name}()`,
-      );
-    }
-    return t;
+    return expr.error(
+      `Invalid date '${String(raw,)}' used for function ${this.name}()`,
+    );
   }
 
   /**
@@ -927,10 +936,13 @@ export class LogicalFunction {
     // The date is validated BEFORE the early return: an invalid argument is a
     // user error, not a silent `false` (G1.2).
     const d = this.dateArg(expr, this.arguments[1],);
-    const t = target.getForScenario(attr, scIdx,) as TjTime | null;
+    const t = toLogicalDate(
+      target.getForScenario(attr, scIdx,),
+      project.timezone,
+    );
     if (!t) return false;
-    const c = t.compareTo(d,);
-    return cmp === "gt" ? c > 0 : c < 0;
+    const compared = temporal.Instant.compare(t.toInstant(), d.toInstant(),);
+    return cmp === "gt" ? compared > 0 : compared < 0;
   }
 
   /**
@@ -970,8 +982,12 @@ export class LogicalFunction {
     iv: TimeInterval,
   ): boolean {
     if (mine.some((a,) => a.quantityIn(iv,) > 0)) return true;
-    const tStart = task.getForScenario("start", scIdx,) as TjTime | null;
-    const tEnd = task.getForScenario("end", scIdx,) as TjTime | null;
+    const timeZone = (task.project as Project).timezone;
+    const tStart = toLogicalDate(
+      task.getForScenario("start", scIdx,),
+      timeZone,
+    );
+    const tEnd = toLogicalDate(task.getForScenario("end", scIdx,), timeZone,);
     // Review (b): only the **complete** absence of a schedule lets the
     // allocation count by itself; a partial schedule must not overestimate
     // usage in any interval.
@@ -989,10 +1005,13 @@ export class LogicalFunction {
    * @returns The interval spanning the known dates.
    */
   private taskInterval(
-    tStart: TjTime | null,
-    tEnd: TjTime | null,
+    tStart: ZonedDateTime | null,
+    tEnd: ZonedDateTime | null,
   ): TimeInterval {
-    return new TimeInterval(tStart ?? tEnd!, tEnd ?? tStart!,);
+    return new TimeInterval(
+      (tStart ?? tEnd!).toInstant(),
+      (tEnd ?? tStart!).toInstant(),
+    );
   }
 
   /**
@@ -1075,7 +1094,7 @@ export class LogicalFunction {
     // slot indices share the same conversion (G1.2/f).
     const d1 = this.dateArg(expr, this.arguments[1],);
     const d2 = this.dateArg(expr, this.arguments[2],);
-    const iv = new TimeInterval(d1, d2,);
+    const iv = new TimeInterval(d1.toInstant(), d2.toInstant(),);
     const i1 = this.slotIdxFor(expr, project, d1,);
     const i2 = this.slotIdxFor(expr, project, d2,);
     const resource = project.resource(id,);
@@ -1120,8 +1139,12 @@ export class LogicalFunction {
     scIdx: number,
     iv: TimeInterval,
   ): boolean {
-    const tStart = task.getForScenario("start", scIdx,) as TjTime | null;
-    const tEnd = task.getForScenario("end", scIdx,) as TjTime | null;
+    const timeZone = (task.project as Project).timezone;
+    const tStart = toLogicalDate(
+      task.getForScenario("start", scIdx,),
+      timeZone,
+    );
+    const tEnd = toLogicalDate(task.getForScenario("end", scIdx,), timeZone,);
     if (!tStart && !tEnd) return true;
     return iv.overlaps(this.taskInterval(tStart, tEnd,),);
   }
@@ -1178,8 +1201,8 @@ export class LogicalFunction {
     if (!material) return false;
     const scIdx = this.scenarioFromQuery(expr,);
     const iv = new TimeInterval(
-      this.dateArg(expr, this.arguments[1],),
-      this.dateArg(expr, this.arguments[2],),
+      this.dateArg(expr, this.arguments[1],).toInstant(),
+      this.dateArg(expr, this.arguments[2],).toInstant(),
     );
     if (property instanceof Task) {
       const mine = this.materialAllocations(property, material, scIdx,);
@@ -1221,8 +1244,8 @@ export class LogicalFunction {
       this.arguments[1],
     );
     const iv = new TimeInterval(
-      this.dateArg(expr, this.arguments[2],),
-      this.dateArg(expr, this.arguments[3],),
+      this.dateArg(expr, this.arguments[2],).toInstant(),
+      this.dateArg(expr, this.arguments[3],).toInstant(),
     );
     let used = false;
     project.tasks.each((t,) => {

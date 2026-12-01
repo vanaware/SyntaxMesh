@@ -16,12 +16,15 @@ import type { Project, } from "../../src/model/project.ts";
 import { Material, } from "../../src/model/material.ts";
 import { MaterialBooking, } from "../../src/model/material-booking.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { parseProject, PROJECT_HEADER, } from "../parser/parse-helper.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Parseia um `materialreport` com as colunas dadas; falha se houver msgs. */
 function parseReport(columns: string, stock: string,): Project {
@@ -169,7 +172,7 @@ describe("C18.2 células de estoque no materialreport", () => {
           steel,
           "t4",
           80,
-          TjTime.fromString("2026-05-01",),
+          D("2026-05-01",),
           undefined,
           task,
         ),
@@ -178,8 +181,8 @@ describe("C18.2 células de estoque no materialreport", () => {
     );
     const report = new Report(project, "mr", "mr", null,);
     report.typeSpec = "materialreport" as never;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", D("2026-01-01",),);
+    report.set("end", D("2026-12-31",),);
     report.set("scenarios", [0,],);
     project.reportContexts.push(new ReportContext(project, report,),);
     report.set("columns", [

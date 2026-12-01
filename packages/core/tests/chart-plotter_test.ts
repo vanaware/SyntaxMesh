@@ -11,10 +11,16 @@
 import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, assertThrows, } from "@std/assert";
 import { ChartPlotter, ChartPlotterError, } from "../src/chart-plotter.ts";
-import { TjTime, } from "../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  parseTjDate,
+  type ZonedDateTime,
+} from "../src/time/temporal.ts";
 
-function date(s: string,): TjTime {
-  return TjTime.fromString(s,);
+// As fixtures constroem datas via `parseTjDate`; as células são
+// `ZonedDateTime` canônicas, reconhecidas por `instanceof temporal.ZonedDateTime`.
+function date(s: string,): ZonedDateTime {
+  return instantToZonedDateTime(parseTjDate(s, "UTC",).toInstant(), "UTC",);
 }
 
 describe("ChartPlotter.analyzeData (14.22.2.6)", () => {
@@ -55,7 +61,7 @@ describe("ChartPlotter.analyzeData (14.22.2.6)", () => {
   it("lança quando a 1ª coluna tem não-data", () => {
     const cp = new ChartPlotter(640, 480, [
       ["Date", "A",],
-      ["2026-01-01", 1,], // string, não TjTime
+      ["2026-01-01", 1,], // string, não uma data canônica
     ],);
     assertThrows(() => cp.generate(), ChartPlotterError, "must be all dates",);
   });

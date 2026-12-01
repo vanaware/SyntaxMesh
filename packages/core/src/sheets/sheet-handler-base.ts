@@ -27,6 +27,7 @@ import { MessageHandlerInstance, } from "../message-handler.ts";
 import { TjRuntimeError, } from "../model/errors.ts";
 import { RichText, } from "../richtext/rich-text.ts";
 import { RichTextIntermediate, } from "../richtext/rich-text-intermediate.ts";
+import { type Instant, temporal, } from "../time/temporal.ts";
 import { XMLBlob, XMLElement, } from "../xml/xml-element.ts";
 import {
   baseName,
@@ -151,8 +152,8 @@ export class SheetHandlerBase {
   /** `true` after the first email processing/delivery failure. */
   emailFailure = false;
 
-  /** Injectable clock: keeps `Date` and the `.eml` file name deterministic. */
-  clock: () => Date = () => new Date();
+  /** Injectable clock: keeps the `.eml` file name and email headers deterministic. */
+  clock: () => Instant = () => temporal.Now.instant();
 
   /** In-memory log — Ruby wrote to `@logFile` (ADR 036 §4.7). */
   readonly logEntries: SheetLogEntry[] = [];
@@ -361,7 +362,7 @@ export class SheetHandlerBase {
    */
   log(type: string, message: string,): void {
     this.logEntries.push({
-      timestamp: this.clock().toISOString(),
+      timestamp: this.clock().toString(),
       type,
       message,
     },);

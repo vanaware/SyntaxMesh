@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 import { DataCache, } from "../../src/scheduling/data-cache.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 describe("DataCache", () => {
   let cache: DataCache;
@@ -166,11 +167,81 @@ describe("DataCache", () => {
     assertEquals(cache.entryCount, 1,);
   });
 
-  it("cached computa valor para args com datas", () => {
-    const date = new Date("2026-01-01T09:00:00Z",);
-    const result = cache.cached([date,], () => "dateValue",);
-    assertEquals(result, "dateValue",);
+  it("cached computa valor para args com Temporal", () => {
+    const instant = temporal.Instant.from("2026-01-01T09:00:00Z",);
+    const result = cache.cached([instant,], () => "temporalValue",);
+    assertEquals(result, "temporalValue",);
     assertEquals(cache.entryCount, 1,);
+  });
+
+  it("cached reutiliza valores Temporal iguais em instâncias distintas", () => {
+    const first = temporal.Instant.from("2026-01-01T09:00:00Z",);
+    const second = temporal.Instant.from("2026-01-01T09:00:00Z",);
+
+    assertEquals(cache.cached([first,], () => "first",), "first",);
+    assertEquals(cache.cached([second,], () => "second",), "first",);
+    assertEquals(cache.hitCount, 1,);
+    assertEquals(cache.missCount, 1,);
+  });
+
+  it("cached distingue valores e tipos Temporal", () => {
+    const instant = temporal.Instant.from("2026-01-01T09:00:00Z",);
+    const later = temporal.Instant.from("2026-01-01T10:00:00Z",);
+    const plainDate = temporal.PlainDate.from("2026-01-01",);
+    const plainTime = temporal.PlainTime.from("09:00",);
+    const plainDateTime = temporal.PlainDateTime.from("2026-01-01T09:00:00",);
+    const zoned = temporal.ZonedDateTime.from(
+      "2026-01-01T09:00:00Z[UTC]",
+    );
+    const duration = temporal.Duration.from({ hours: 1, },);
+
+    assertEquals(cache.cached([instant,], () => "instant",), "instant",);
+    assertEquals(cache.cached([later,], () => "later",), "later",);
+    assertEquals(cache.cached([plainDate,], () => "date",), "date",);
+    assertEquals(cache.cached([plainTime,], () => "time",), "time",);
+    assertEquals(
+      cache.cached([plainDateTime,], () => "dateTime",),
+      "dateTime",
+    );
+    assertEquals(cache.cached([zoned,], () => "zoned",), "zoned",);
+    assertEquals(cache.cached([duration,], () => "duration",), "duration",);
+    assertEquals(cache.entryCount, 7,);
+  });
+
+  it("cached não confunde Temporal com a string ISO equivalente", () => {
+    const instant = temporal.Instant.from("2026-01-01T09:00:00Z",);
+    const plainDate = temporal.PlainDate.from("2026-01-01",);
+
+    assertEquals(
+      cache.cached([instant,], () => "instant",),
+      "instant",
+    );
+    assertEquals(
+      cache.cached([instant.toString(),], () => "string",),
+      "string",
+    );
+    assertEquals(cache.cached([plainDate,], () => "date",), "date",);
+    assertEquals(
+      cache.cached([plainDate.toString(),], () => "dateString",),
+      "dateString",
+    );
+    assertEquals(cache.entryCount, 4,);
+  });
+
+  it("cached serializa Temporal aninhado em objetos e arrays", () => {
+    const first = {
+      at: temporal.Instant.from("2026-01-01T09:00:00Z",),
+      days: [temporal.PlainDate.from("2026-01-01",),],
+    };
+    const second = {
+      at: temporal.Instant.from("2026-01-01T09:00:00Z",),
+      days: [temporal.PlainDate.from("2026-01-01",),],
+    };
+
+    assertEquals(cache.cached([first,], () => "first",), "first",);
+    assertEquals(cache.cached([second,], () => "second",), "first",);
+    assertEquals(cache.hitCount, 1,);
+    assertEquals(cache.missCount, 1,);
   });
 
   it("cached computa valor para args com regex", () => {
@@ -281,11 +352,11 @@ describe("DataCache", () => {
     assertEquals(cache.entryCount, 1,);
   });
 
-  it("cached computa valor para args com regex e date juntos", () => {
-    const date = new Date("2026-01-01T09:00:00Z",);
+  it("cached computa valor para args com regex e Temporal juntos", () => {
+    const instant = temporal.Instant.from("2026-01-01T09:00:00Z",);
     const regex = /test/g;
-    const result1 = cache.cached([date, regex,], () => "dateRegex",);
-    assertEquals(result1, "dateRegex",);
+    const result1 = cache.cached([instant, regex,], () => "temporalRegex",);
+    assertEquals(result1, "temporalRegex",);
     assertEquals(cache.entryCount, 1,);
   });
 
@@ -313,11 +384,11 @@ describe("DataCache", () => {
     assertEquals(cache.entryCount, 1,);
   });
 
-  it("cached computa valor para args com date e array juntos", () => {
-    const date = new Date("2026-01-01T09:00:00Z",);
+  it("cached computa valor para args com Temporal e array juntos", () => {
+    const instant = temporal.Instant.from("2026-01-01T09:00:00Z",);
     const arr = [1, 2, 3,];
-    const result1 = cache.cached([date, arr,], () => "dateArray",);
-    assertEquals(result1, "dateArray",);
+    const result1 = cache.cached([instant, arr,], () => "temporalArray",);
+    assertEquals(result1, "temporalArray",);
     assertEquals(cache.entryCount, 1,);
   });
 

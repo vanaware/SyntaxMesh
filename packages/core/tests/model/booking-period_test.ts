@@ -17,14 +17,22 @@ import {
   valueInPeriod,
 } from "../../src/model/booking-period.ts";
 import type { BookingTail, } from "../../src/model/booking-period.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  type PlainDate,
+  plainDateToZonedDateTime,
+  temporal,
+} from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const TZ = "UTC";
+const D = (s: string,): PlainDate => temporal.PlainDate.from(s,);
 
 /** Intervalo `[start, end)` no estilo do parser: `a - b` ⇒ fim em `b` 00:00. */
 const IV = (a: string, b: string,): TimeInterval =>
-  new TimeInterval(D(a,), D(b,),);
+  new TimeInterval(
+    plainDateToZonedDateTime(D(a,), TZ,).toInstant(),
+    plainDateToZonedDateTime(D(b,), TZ,).toInstant(),
+  );
 
 const tail = (
   modifier: BookingTail["modifier"],
@@ -33,34 +41,30 @@ const tail = (
 
 describe("Onda D3 legacyTail (on <data> degenerado)", () => {
   it("é um intervalo de 1 dia com modifier onstart", () => {
-    const t = legacyTail(D("2026-02-15",),);
+    const t = legacyTail(D("2026-02-15",), TZ,);
     assertEquals(t.modifier, "onstart",);
     assertEquals(t.intervals.length, 1,);
     assertEquals(
-      t.intervals[0]!.start.toSeconds(),
-      D("2026-02-15",).toSeconds(),
+      t.intervals[0]!.start.toString(),
+      "2026-02-15T00:00:00Z",
     );
-    assertEquals(isTemporalTail(t,), false, "tail legado não é temporal",);
+    assertEquals(isTemporalTail(t, TZ,), false, "tail legado não é temporal",);
   });
 });
 
 describe("Onda D3 overlapDays / tailOverlaps", () => {
   it("sem período soma os dias dos próprios intervalos", () => {
     assertEquals(
-      overlapDays([IV("2026-01-01", "2026-01-04",),], null, null,),
+      overlapDays([IV("2026-01-01", "2026-01-04",),], null, null, TZ,),
       3,
     );
-    // Data despida (d + 24h) = 1 dia.
+    // Data despida = 1 dia local do calendário.
     assertEquals(
       overlapDays(
-        [
-          new TimeInterval(
-            D("2026-01-01",),
-            D("2026-01-01",).sameTimeNextDay(),
-          ),
-        ],
+        [legacyTail(D("2026-01-01",), TZ,).intervals[0]!,],
         null,
         null,
+        TZ,
       ),
       1,
     );
@@ -69,10 +73,10 @@ describe("Onda D3 overlapDays / tailOverlaps", () => {
   it("sobreposição parcial com o período (fim do período inclui o dia)", () => {
     const ivs = [IV("2026-01-02", "2026-01-06",),]; // dias 02..05
     // Período Jan1–Jan2 (inclusivo): só o dia 02 está nos dois lados.
-    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-01-02",),), 1,);
-    assertEquals(overlapDays(ivs, D("2026-01-05",), D("2026-01-10",),), 1,);
-    assertEquals(overlapDays(ivs, D("2026-01-06",), D("2026-01-10",),), 0,);
-    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-01-31",),), 4,);
+    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-01-02",), TZ,), 1,);
+    assertEquals(overlapDays(ivs, D("2026-01-05",), D("2026-01-10",), TZ,), 1,);
+    assertEquals(overlapDays(ivs, D("2026-01-06",), D("2026-01-10",), TZ,), 0,);
+    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-01-31",), TZ,), 4,);
   });
 
   it("múltiplos intervalos somam sobreposições", () => {
@@ -80,13 +84,23 @@ describe("Onda D3 overlapDays / tailOverlaps", () => {
       IV("2026-01-01", "2026-01-04",),
       IV("2026-02-01", "2026-02-03",),
     ];
-    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-02-28",),), 5,);
+    assertEquals(overlapDays(ivs, D("2026-01-01",), D("2026-02-28",), TZ,), 5,);
     assertEquals(
-      tailOverlaps(tail("perday", ivs,), D("2026-02-15",), D("2026-02-20",),),
+      tailOverlaps(
+        tail("perday", ivs,),
+        D("2026-02-15",),
+        D("2026-02-20",),
+        TZ,
+      ),
       false,
     );
     assertEquals(
-      tailOverlaps(tail("perday", ivs,), D("2026-02-02",), D("2026-02-20",),),
+      tailOverlaps(
+        tail("perday", ivs,),
+        D("2026-02-02",),
+        D("2026-02-20",),
+        TZ,
+      ),
       true,
     );
   });
@@ -95,15 +109,18 @@ describe("Onda D3 overlapDays / tailOverlaps", () => {
 describe("Onda D3 isTemporalTail", () => {
   it("onstart pontual não é temporal; onstart multi-dia é", () => {
     assertEquals(
-      isTemporalTail(tail("onstart", [IV("2026-01-01", "2026-01-02",),],),),
+      isTemporalTail(tail("onstart", [IV("2026-01-01", "2026-01-02",),],), TZ,),
       false, // 1 dia
     );
     assertEquals(
-      isTemporalTail(tail("onstart", [IV("2026-01-01", "2026-01-05",),],),),
+      isTemporalTail(tail("onstart", [IV("2026-01-01", "2026-01-05",),],), TZ,),
       true,
     );
     assertEquals(
-      isTemporalTail(tail("distributed", [IV("2026-01-01", "2026-01-02",),],),),
+      isTemporalTail(
+        tail("distributed", [IV("2026-01-01", "2026-01-02",),],),
+        TZ,
+      ),
       true, // modifier ≠ onstart já basta
     );
   });
@@ -114,15 +131,15 @@ describe("Onda D3 valueInPeriod por modifier", () => {
 
   it("sem período ⇒ valor cheio", () => {
     const t = tail("perday", [IV("2026-01-01", "2026-01-04",),],);
-    assertEquals(valueInPeriod(100, t, null, null,), 100,);
+    assertEquals(valueInPeriod(100, t, null, null, TZ,), 100,);
   });
 
   it("onstart: integral no primeiro dia do período", () => {
     const t = tail("onstart", [IV("2026-01-01", "2026-01-11",),],);
-    assertEquals(valueInPeriod(100, t, ...period,), 100,);
+    assertEquals(valueInPeriod(100, t, ...period, TZ,), 100,);
     // Fora do período (começa depois do fim): 0.
     assertEquals(
-      valueInPeriod(100, t, D("2026-02-01",), D("2026-02-28",),),
+      valueInPeriod(100, t, D("2026-02-01",), D("2026-02-28",), TZ,),
       0,
     );
   });
@@ -132,31 +149,31 @@ describe("Onda D3 valueInPeriod por modifier", () => {
     // O intervalo termina em 2026-01-11 00:00 (fim exclusivo ⇒ dia 10 é o
     // último coberto; a exportação usa end-1s, então o ponto onend é 01-10).
     assertEquals(
-      valueInPeriod(100, t, D("2026-01-10",), D("2026-01-31",),),
+      valueInPeriod(100, t, D("2026-01-10",), D("2026-01-31",), TZ,),
       100,
     );
     assertEquals(
-      valueInPeriod(100, t, D("2026-01-01",), D("2026-01-05",),),
+      valueInPeriod(100, t, D("2026-01-01",), D("2026-01-05",), TZ,),
       0,
     );
   });
 
   it("perday / perhour escalonam pelos dias sobrepostos", () => {
     const t = tail("perday", [IV("2026-01-01", "2026-01-04",),],);
-    assertEquals(valueInPeriod(100, t, ...period,), 300,);
+    assertEquals(valueInPeriod(100, t, ...period, TZ,), 300,);
     assertEquals(
-      valueInPeriod(100, t, D("2026-01-02",), D("2026-01-31",),),
+      valueInPeriod(100, t, D("2026-01-02",), D("2026-01-31",), TZ,),
       200,
     );
     const hourly = tail("perhour", [IV("2026-01-01", "2026-01-03",),],);
-    assertEquals(valueInPeriod(10, hourly, ...period,), 480,);
+    assertEquals(valueInPeriod(10, hourly, ...period, TZ,), 480,);
   });
 
   it("perweek / permonth dividem os dias sobrepostos", () => {
     const weekly = tail("perweek", [IV("2026-01-01", "2026-01-15",),],);
-    assertEquals(valueInPeriod(700, weekly, ...period,), 1400,); // 14 dias
+    assertEquals(valueInPeriod(700, weekly, ...period, TZ,), 1400,); // 14 dias
     const monthly = tail("permonth", [IV("2026-01-01", "2026-01-31",),],);
-    assertEquals(valueInPeriod(3000, monthly, ...period,), 3000,); // 30 dias
+    assertEquals(valueInPeriod(3000, monthly, ...period, TZ,), 3000,); // 30 dias
   });
 
   it("distributed: proporcional aos dias do período sobre o total", () => {
@@ -165,24 +182,24 @@ describe("Onda D3 valueInPeriod por modifier", () => {
       IV("2026-02-01", "2026-02-06",),
     ];
     const t = tail("distributed", ivs,); // 5 + 5 = 10 dias
-    assertEquals(valueInPeriod(1000, t, ...period,), 500,);
+    assertEquals(valueInPeriod(1000, t, ...period, TZ,), 500,);
     // Jan3–Jan5 (3) + Fev1–Fev3 (3) = 6 de 10 dias ⇒ 600.
     assertEquals(
-      valueInPeriod(1000, t, D("2026-01-03",), D("2026-02-03",),),
+      valueInPeriod(1000, t, D("2026-01-03",), D("2026-02-03",), TZ,),
       600,
     );
   });
 
   it("legado: ponto dentro/fora do período ⇒ cheio/zero", () => {
-    const t = legacyTail(D("2026-02-15",),);
+    const t = legacyTail(D("2026-02-15",), TZ,);
     assertEquals(
-      valueInPeriod(48000, t, D("2026-02-01",), D("2026-02-28",),),
+      valueInPeriod(48000, t, D("2026-02-01",), D("2026-02-28",), TZ,),
       48000,
     );
     assertEquals(
-      valueInPeriod(48000, t, D("2026-03-01",), D("2026-03-31",),),
+      valueInPeriod(48000, t, D("2026-03-01",), D("2026-03-31",), TZ,),
       0,
     );
-    assert(isTemporalTail(t,) === false,);
+    assert(isTemporalTail(t, TZ,) === false,);
   });
 });

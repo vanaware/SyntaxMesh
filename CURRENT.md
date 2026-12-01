@@ -11,15 +11,20 @@ Reuna dicas e analise-as do arquivo: docs/syntaxmesh/cheat-sheet-ruby-ts.md
 
 Desenvolvimento atual (docs/syntaxmesh/fases/):
 
-- **Fase 25 — Temporal API Migration ⬜ PLANEJADA (2026-11-28)**:
-  `fase-25-temporal-api.md` (especificação aprovada) +
-  `fase-25-temporal-api-tarefas.md` (**96 tarefas atômicas, 0 concluídas**).
-  Substitui `Date`/`TjTime` no domínio por `Instant`, `ZonedDateTime`,
+- **Fase 25 — Temporal API Migration ✅ CONCLUÍDA (2026-11-30)**:
+  `fase-25-temporal-api.md` (especificação) +
+  `fase-25-temporal-api-tarefas.md` (**96 tarefas atômicas, 96 concluídas**).
+  Substituiu `Date`/`TjTime` no domínio por `Instant`, `ZonedDateTime`,
   `PlainDate`, `PlainTime` e `Duration`, com comportamento Temporal corrigido,
-  Temporal nativo + fallback e quebra da API pública aceita. A ordem canônica é
-  `24 → 25 → 21¹`; como 21¹/21² e F22 já foram entregues antecipadamente, a Fase
-  25 é a próxima pendente e deve revalidar os resultados afetados. Nenhum código
-  de produção foi alterado pelo planejamento.
+  Temporal nativo + fallback sem mutar `globalThis.Temporal` e quebra da API
+  pública (`TjTime` apagado em 25.8.1; mutação global de fuso eliminada; os ramos
+  de renderização da forma `.tjp` nativa foram preservados por RULING 25.8.2). A
+  ordem canônica é `24 → 25 → 21¹`; 21¹/21² e F22 já haviam sido entregues
+  antecipadamente. Gates de fecho: `deno task tests` **991 passed (8061 steps),
+  0 failed** (25.8.7); `check:web-bundle` 0 violações; `bench:compare` verde após
+  rebaseline — o custo remanescente nos bancos de datas é o inerente à troca
+  `Date`→Temporal (ADR 043), com o `validateTimeZone` memoizado (25.8.8); smoke da
+  Fase 25 (25.8.5) verde; evidências por tarefa no `-tarefas.md`.
 
 - **Fase 23 — Template (Vento) ✅ CONCLUÍDA (2026-11-06, fecho estendido 2026-11-07)**:
   `fase-23-template.md` (plano) + `fase-23-template-tarefas.md` (23.0–23.10) +
@@ -729,7 +734,7 @@ i18n (10.15+) em `packages/core/src/i18n/`.
   Evidência por tarefa atômica em `fase-22-vscode-extension-tarefas.md`
   §Progresso/P2–P7 evidence + Handoff F21². **Fase 22 concluída (P1–P7);
   F21¹ remainder concluído (2026-11-15); próximo naquele fecho:** 21² → 19 → 20 →
-  21³. **Estado atual (2026-11-28):** Fase 25 planejada; 21² já concluída.
+  21³. **Estado atual (2026-11-30):** Fase 25 concluída (96/96); 21² já concluída.
 - Fase 15 — Gantt ✅ Concluída (2026-11-03)
 - Fase 16 — Apoio ✅ Concluída (2026-11-03, 16.0–16.20; escopo xray: 16.10
   cancelado; 16.9/16.14/16.15 movidos p/ a 22; dono de `query_dashboard`).

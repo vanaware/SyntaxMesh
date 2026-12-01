@@ -15,9 +15,9 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Account, } from "../../src/model/account.ts";
 import { Material, } from "../../src/model/material.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00Z[UTC]`,);
 
 function entry(
   project: Project,

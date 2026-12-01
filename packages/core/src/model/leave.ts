@@ -10,15 +10,17 @@
  * • `typeIdx` is a **method** (`typeIdx()`), as in Ruby, not a getter;
  * • `LeaveAllowance#to_s` prints `type date slots` (Ruby's `Struct#to_s`
  *   returns the struct `inspect`, useless for `to_tjp`);
- * • errors use `Error` with the same message as Ruby's `ArgumentError`.
+ * • errors use `Error` with the same message as Ruby's `ArgumentError`;
+ *   temporal contract violations use `TjArgumentError`.
  *
  * @see docs/taskjuggler/lib/taskjuggler/LeaveList.rb
  * @see docs/syntaxmesh/decisoes/029-journal-alertlevel.md
  */
 
-import { TjTime, } from "../time/tj-time.ts";
+import { type PlainDate, temporal, } from "../time/temporal.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
 import { ScoreboardInterval, } from "../time/scoreboard-interval.ts";
+import { TjArgumentError, } from "./errors.ts";
 
 /**
  * Supported leave types (Ruby `Leave::Types`).
@@ -130,7 +132,7 @@ export class LeaveAllowance {
   /** Kind of absence the allowance applies to. */
   readonly type: LeaveType;
   /** Date the allowance is granted for. */
-  readonly date: TjTime;
+  readonly date: PlainDate;
   /** Allowance in slots; negative values subtract from the balance. */
   readonly slots: number;
 
@@ -142,9 +144,12 @@ export class LeaveAllowance {
    * @param slots Allowance in slots (may be negative).
    * @throws {Error} When `type` is not a known leave type.
    */
-  constructor(type: LeaveTypeLike, date: TjTime, slots: number,) {
+  constructor(type: LeaveTypeLike, date: PlainDate, slots: number,) {
     if (!isLeaveType(type,)) {
       throw new Error(`Unsupported leave type ${String(type,)}`,);
+    }
+    if (!(date instanceof temporal.PlainDate)) {
+      throw new TjArgumentError("Leave allowance date must be a PlainDate",);
     }
     this.type = type;
     this.date = date;
@@ -159,7 +164,7 @@ export class LeaveAllowance {
    * {@link LeaveAllowanceList#to_tjp} consumes.
    */
   to_s(): string {
-    return `${this.type} ${this.date.to_s()} ${this.slots}`;
+    return `${this.type} ${this.date.toString()} ${this.slots}`;
   }
 
   /** Idiomatic alias of {@link to_s}. */
@@ -184,15 +189,28 @@ export class LeaveAllowanceList extends Array<LeaveAllowance> {
    * @param endDate End of the period (exclusive).
    * @throws {Error} When `type` is not a known leave type.
    */
-  balance(type: LeaveTypeLike, startDate: TjTime, endDate: TjTime,): number {
+  balance(
+    type: LeaveTypeLike,
+    startDate: PlainDate,
+    endDate: PlainDate,
+  ): number {
     if (!isLeaveType(type,)) {
       throw new Error(`Unsupported leave type ${String(type,)}`,);
+    }
+    if (
+      !(startDate instanceof temporal.PlainDate) ||
+      !(endDate instanceof temporal.PlainDate)
+    ) {
+      throw new TjArgumentError(
+        "Leave allowance balance windows must be PlainDate values",
+      );
     }
     let balance = 0.0;
     for (const al of this) {
       if (
-        al.type === type && al.date.compareTo(startDate,) >= 0 &&
-        al.date.compareTo(endDate,) < 0
+        al.type === type &&
+        temporal.PlainDate.compare(al.date, startDate,) >= 0 &&
+        temporal.PlainDate.compare(al.date, endDate,) < 0
       ) {
         balance += al.slots;
       }

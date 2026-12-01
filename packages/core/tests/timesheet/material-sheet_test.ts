@@ -30,12 +30,19 @@ import type { Project, } from "../../src/model/project.ts";
 import type { Resource, } from "../../src/model/resource.ts";
 import { Task, } from "../../src/model/task.ts";
 import { ProjectFileParser, } from "../../src/parser/project-file-parser.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { TimeSheet, } from "../../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../../src/timesheet/time-sheet-record.ts";
 import { messageIdsOf, } from "./fixture.ts";
 import { parseProject, } from "../parser/parse-helper.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Fixture com material alocado por uma tarefa de esforço (10d). */
 const MATERIAL_PROJECT =
@@ -92,8 +99,11 @@ function buildMaterialFixture(): MaterialFixture {
 
 /** Intervalo de 28 dias a partir de `date` (4 semanas, 20 dias úteis). */
 function interval(date = "2026-01-01",): TimeInterval {
-  const start = TjTime.fromString(date,);
-  return new TimeInterval(start, start.addSeconds(28 * 24 * 60 * 60,),);
+  const start = D(date,);
+  return new TimeInterval(
+    start.toInstant(),
+    start.add({ days: 28, },).toInstant(),
+  );
 }
 
 /** Sheet de `dev` com o `steel` como alvo de um registro. */
@@ -182,7 +192,7 @@ describe("18.17.2 — material fora dos totais da folha", () => {
     taskRecord.remaining = 0;
     const status = new JournalEntry(
       f.project.journal,
-      sheet.interval.end,
+      instantToZonedDateTime(sheet.interval.end, f.project.timezone,),
       "Normal",
       f.build,
     );
@@ -364,7 +374,13 @@ describe("18.17.9 — registro de material vira MaterialBooking", () => {
     assertEquals(booking.quantity, 30,);
     assertEquals(booking.unitPrice, 12.5,);
     assertEquals(booking.taskId, "build",);
-    assertEquals(booking.date.toSeconds(), sheet.interval.end.toSeconds(),);
+    assertEquals(
+      booking.date.toString(),
+      instantToZonedDateTime(
+        sheet.interval.end,
+        f.project.timezone,
+      ).toPlainDate().toString(),
+    );
 
     const stored = f.build.getForScenario("materialbookings", 0,) as
       | MaterialBooking[]

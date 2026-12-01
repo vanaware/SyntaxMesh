@@ -20,15 +20,15 @@ import { Material, } from "../../src/model/material.ts";
 import { Account, } from "../../src/model/account.ts";
 import { Task, } from "../../src/model/task.ts";
 import type { TaskScenario, } from "../../src/model/task-scenario.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
 import { AccountListRE, } from "../../src/reports/account-list-re.ts";
 import { TaskListRE, } from "../../src/reports/task-list-re.ts";
 import type { ReportTableLine, } from "../../src/reports/report-table-line.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => parseTjDate(s, "UTC",);
 
 /** Relatório pronto para gerar o formato intermediário. */
 function makeReport(

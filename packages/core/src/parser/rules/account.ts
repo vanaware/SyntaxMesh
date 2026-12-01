@@ -9,7 +9,10 @@
  */
 import { Account, } from "../../model/account.ts";
 import { AccountCredit, } from "../../finance/account-credit.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
 import { rule, } from "./helpers.ts";
 
@@ -142,7 +145,10 @@ export function registerAccountRules(p: ProjectFileParser,): void {
       ["!valDate", "$STRING", "!number",],
       function (this: ProjectFileParser,): unknown {
         return new AccountCredit(
-          this.val[0] as TjTime,
+          instantToZonedDateTime(
+            (this.val[0] as ZonedDateTime).toInstant(),
+            this.project!.timezone,
+          ).toPlainDate(),
           String(this.val[1],),
           this.val[2] as number,
         );

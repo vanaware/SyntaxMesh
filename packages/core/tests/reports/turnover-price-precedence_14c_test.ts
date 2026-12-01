@@ -21,17 +21,18 @@ import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { MaterialBooking, } from "../../src/model/material-booking.ts";
 import { MaterialComponent, } from "../../src/model/material-component.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import type { AccountScenario, } from "../../src/model/account-scenario.ts";
 import { parseProject, PROJECT_HEADER, } from "../parser/parse-helper.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Índice do último slot do projeto (fim do período). */
 function projectEndIdx(
   project: ReturnType<typeof createTestProject>,
 ): number {
-  return project.dateToIdx(project.get("end",) as TjTime,);
+  return project.dateToIdx(project.end!,);
 }
 
 // ─── 14C.16.1 — auditoria das rotas ─────────────────────────────────────────

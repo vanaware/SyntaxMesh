@@ -53,6 +53,7 @@ import {
   MANUAL_STYLESHEET,
   MANUAL_STYLESHEET_NAME,
 } from "./manual/manual-css.ts";
+import { instantToZonedDateTime, temporal, } from "../time/temporal.ts";
 
 /** Lema do manual (`UserManual.rb:103`). */
 const TAGLINE = "Project management, simplified";
@@ -220,7 +221,13 @@ export class UserManual extends RichTextDocument implements ManualPageContext {
 
   /** Cover of the index (`UserManual.rb:97-120`). */
   generateHTMLCover(): XMLElementLike {
-    const today = new Date().toISOString().slice(0, 10,);
+    // Cover date is a calendar day, not a moment: read the canonical `Instant`
+    // clock and view it in UTC, so the stamp is host-timezone-free (the legacy
+    // `new Date().toISOString().slice(0, 10)` was UTC too, but via a JS `Date`).
+    const today = instantToZonedDateTime(
+      temporal.Now.instant(),
+      "UTC",
+    ).toPlainDate().toString();
     return new DIV(
       { align: "center", style: "margin-top:40px; margin-bottom:40px", },
       () => [

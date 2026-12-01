@@ -25,20 +25,21 @@ import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { MaterialBooking, } from "../../src/model/material-booking.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Report, } from "../../src/model/report.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { Query, } from "../../src/query/query.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 function fixture(): {
   project: Project;
   steel: Material;
-  start: TjTime;
-  end: TjTime;
+  start: ZonedDateTime;
+  end: ZonedDateTime;
 } {
   const project = createTestProject(1,);
   const steel = new Material(project, "steel", "kg", 10,);
@@ -92,8 +93,8 @@ function queryNum(
   project: Project,
   steel: Material,
   attributeId: string,
-  start: TjTime,
-  end: TjTime,
+  start: ZonedDateTime,
+  end: ZonedDateTime,
 ): number | null {
   const q = new Query({
     project,

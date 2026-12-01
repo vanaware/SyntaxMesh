@@ -80,18 +80,22 @@ async function check(
   }
 }
 
-/** Polls `fn` until it returns a value or the deadline passes. */
+/**
+ * Polls `fn` until it returns a value or the deadline passes. The deadline is
+ * monotonic (`performance.now()`, 25.7.9): a wall-clock read here would break
+ * under NTP steps or host-timezone changes.
+ */
 async function poll<T,>(
   fn: () => T | undefined,
   label: string,
   ms = 20000,
   step = 250,
 ): Promise<T> {
-  const deadline = Date.now() + ms;
+  const deadline = performance.now() + ms;
   for (;;) {
     const value = fn();
     if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error(`timeout: ${label}`,);
+    if (performance.now() > deadline) throw new Error(`timeout: ${label}`,);
     await new Promise((resolve,) => setTimeout(resolve, step,));
   }
 }

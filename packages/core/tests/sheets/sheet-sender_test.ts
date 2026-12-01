@@ -24,16 +24,17 @@ import {
   type SheetType,
   sprintf,
 } from "../../src/sheets/sheet-handler-base.ts";
+import { isoDate, } from "../../src/sheets/email-message.ts";
 import {
-  localDate,
   RESOURCE_LIST_REPORT_ID,
   SheetSender,
 } from "../../src/sheets/sheet-sender.ts";
+import { type Instant, temporal, } from "../../src/time/temporal.ts";
 import { fakeOpfs, } from "../helpers/fake-opfs.ts";
 
-/** Data local fixa (10h evita virada de dia em qualquer fuso). */
-const FIXED_NOW = new Date(2026, 4, 18, 10, 0, 0,);
-/** `YYYY-MM-DD` do relógio acima, sempre em hora local. */
+/** Relógio fixo (Instant UTC às 10h): `date` e `timeStamp` determinísticos. */
+const FIXED_NOW = temporal.Instant.from("2026-05-18T10:00:00Z",);
+/** `YYYY-MM-DD` (UTC) do relógio acima. */
 const DATE = "2026-05-18";
 
 const TEMPLATE_DIR = "TimeSheetTemplates";
@@ -148,9 +149,9 @@ class TestSender extends SheetSender {
   }
 
   /** Injeta o relógio **antes** de qualquer uso (fixa `date` e `timeStamp`). */
-  setClock(clock: () => Date,): void {
+  setClock(clock: () => Instant,): void {
     this.clock = clock;
-    this.date = localDate(clock(),);
+    this.date = isoDate(clock(),);
     this.timeStamp = clock();
   }
 }
@@ -186,7 +187,7 @@ describe("SheetSender", () => {
   it("constructor aplica os defaults do Ruby", () => {
     const sender = new SheetSender("tj3ts_sender", "time",);
     assertEquals(sender.appName, "tj3ts_sender",);
-    assertEquals(sender.date, localDate(new Date(),),);
+    assertEquals(sender.date, isoDate(temporal.Now.instant(),),);
     assert(/^\d{4}-\d{2}-\d{2}$/u.test(sender.date,),);
     assertEquals(sender.intervalDuration, "1w",);
     assertEquals(sender.force, false,);

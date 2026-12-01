@@ -5,13 +5,19 @@
  */
 
 import { beforeEach, describe, it, } from "@std/testing/bdd";
-import { assert, assertEquals, assertThrows, } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertInstanceOf,
+  assertThrows,
+} from "@std/assert";
 import { RTFQuery, } from "../../src/richtext/handlers/rtf-query.ts";
 import type { RichTextFunctionArgs, } from "../../src/richtext/handlers/function-handler.ts";
 import { Query, } from "../../src/query/query.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
-import type { Project, } from "../../src/model/project.ts";
+import { Project, } from "../../src/model/project.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 /** Costura de acesso ao `prepareQuery` privado (privado só em tempo de compilação). */
 function prepare(
@@ -102,7 +108,7 @@ describe("RTFQuery (12.14)", () => {
   });
 
   describe("prepareQuery — atribuição de campos", () => {
-    it("attribute define attributeId; start/end viram TjTime", () => {
+    it("attribute define attributeId; start/end viram ZonedDateTime", () => {
       const h = new RTFQuery(project,);
       h.setQuery(new Query({ project, },),);
       const q = prepare(h, {
@@ -111,8 +117,56 @@ describe("RTFQuery (12.14)", () => {
         end: "2024-06-30",
       },);
       assertEquals(q!.attributeId, "name",);
-      assertEquals(q!.start!.strftime("%Y-%m-%d", "UTC",), "2024-06-01",);
-      assertEquals(q!.end!.strftime("%Y-%m-%d", "UTC",), "2024-06-30",);
+      assertInstanceOf(q!.start, temporal.ZonedDateTime,);
+      assertInstanceOf(q!.end, temporal.ZonedDateTime,);
+      assertEquals(q!.start!.toPlainDate().toString(), "2024-06-01",);
+      assertEquals(q!.end!.toPlainDate().toString(), "2024-06-30",);
+    });
+
+    it("interpreta datas no timezone do projeto", () => {
+      const zonedProject = new Project("rtf", "RTF", "1.0", false, {
+        timezone: "America/New_York",
+      },);
+      const h = new RTFQuery(zonedProject,);
+      h.setQuery(new Query({ project: zonedProject, },),);
+      const q = prepare(h, {
+        attribute: "name",
+        start: "2024-06-01",
+        end: "2024-06-30",
+      },);
+
+      assertEquals(q!.start!.timeZoneId, "America/New_York",);
+      assertEquals(q!.end!.timeZoneId, "America/New_York",);
+      assertEquals(
+        q!.start!.toString(),
+        "2024-06-01T00:00:00-04:00[America/New_York]",
+      );
+      assertEquals(
+        q!.end!.toString(),
+        "2024-06-30T00:00:00-04:00[America/New_York]",
+      );
+    });
+
+    it("preserva o horário local de datas com hora no timezone do projeto", () => {
+      const zonedProject = new Project("rtf", "RTF", "1.0", false, {
+        timezone: "America/New_York",
+      },);
+      const h = new RTFQuery(zonedProject,);
+      h.setQuery(new Query({ project: zonedProject, },),);
+      const q = prepare(h, {
+        attribute: "name",
+        start: "2024-06-01-09:30",
+        end: "2024-06-30-17:45",
+      },);
+
+      assertEquals(
+        q!.start!.toString(),
+        "2024-06-01T09:30:00-04:00[America/New_York]",
+      );
+      assertEquals(
+        q!.end!.toString(),
+        "2024-06-30T17:45:00-04:00[America/New_York]",
+      );
     });
 
     it("timeformat é atribuído como string", () => {

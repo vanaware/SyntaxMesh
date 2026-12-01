@@ -21,11 +21,11 @@ import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import type { Project, } from "../../src/model/project.ts";
+import { parseTjDate, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
 
 /** Lê o `assignedresources` bruto do cenário 0 de uma tarefa. */
 function rawAssigned(task: Task,): Resource[] {
@@ -45,7 +45,6 @@ function allocate(task: Task, resources: Resource[],): void {
 }
 
 Deno.env.set("TZ", "UTC",);
-TjTime.setTimeZone("UTC",);
 
 describe("A1 — finishScheduling mescla assignedresources no pai", () => {
   beforeEach(() => {

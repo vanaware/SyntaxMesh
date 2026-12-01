@@ -15,7 +15,6 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import type { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { ReportTable, } from "../../src/reports/report-table.ts";
@@ -23,6 +22,7 @@ import { TableColumnDefinition, } from "../../src/reports/table-column-definitio
 import { ResourceListRE, } from "../../src/reports/resource-list-re.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Subclasse que expõe a tabela usada nas asserções. */
 class TestResourceListRE extends ResourceListRE {
@@ -81,8 +81,8 @@ describe("ResourceListRE (14.15)", () => {
     project = createTestProject(2,);
     report = new Report(project, "rl", "rl.html", null,);
     report.typeSpec = ReportType.ResourceReport;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     if (columns.length > 0) report.set("columns", columns,);
     project.reportContexts.push(new ReportContext(project, report,),);

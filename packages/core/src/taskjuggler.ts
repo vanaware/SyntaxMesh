@@ -24,7 +24,14 @@ import { ReportType, } from "./model/report-type.ts";
 import { ReportContext, } from "./reports/report-context.ts";
 import { LogicalExpression, } from "./logic/logical-expression.ts";
 import { LogicalOperation, } from "./logic/logical-operation.ts";
-import { TjTime, } from "./time/tj-time.ts";
+import {
+  formatTemporal,
+  type Instant,
+  instantToZonedDateTime,
+  parseTjDate,
+  temporal,
+  type ZonedDateTime,
+} from "./time/temporal.ts";
 import { MessageHandlerInstance, } from "./message-handler.ts";
 
 // Side effect: registers the report content factories
@@ -115,7 +122,9 @@ export class TaskJuggler {
 
   /**
    * Initialises an empty facade: no project, no parser, one CPU core, tracing
-   * and delta warnings off — and pins `TjTime` to UTC.
+   * and delta warnings off. It sets **no** process-global timezone — the parser
+   * carries the project's explicit zone (25.7), and the freeze boundary is an
+   * absolute `Instant` (see `freeze`).
    */
   constructor() {
     this.project = null;
@@ -125,7 +134,6 @@ export class TaskJuggler {
     this.generateTraces = false;
     this.fileStore = null;
     this.lastSheetReport = null;
-    TjTime.setTimeZone("UTC",);
   }
 
   /** Injects (or removes, with `null`) the `FileStore` used by the sheets. */
@@ -450,14 +458,21 @@ export class TaskJuggler {
       return null;
     }
 
-    let cutOff: TjTime;
+    // The freeze boundary is an absolute `Instant` (Ruby `LegacyTime#new`/`#now`),
+    // floored to the hour exactly as `LegacyTime#align(3600)` did under the UTC
+    // default. Parsed in UTC so the header keeps the explicit `+0000` offset the
+    // frozen Ruby oracle and the golden expect, independent of the host timezone.
+    let cutOff: Instant;
     try {
-      cutOff = freezeDate === null
-        ? TjTime.now().align(3600,)
-        // Ruby: `TjTime.new(arg)` (string parsing). In the port the constructor
-        // is private and `fromString` is the parsing entry point
-        // ("YYYY-MM-DD[-HH:MM[:SS]]").
-        : TjTime.fromString(freezeDate,).align(3600,);
+      const zoned = freezeDate === null
+        ? instantToZonedDateTime(temporal.Now.instant(), "UTC",)
+        // Ruby: `LegacyTime.new(arg)` (string parsing). The port parses the bare
+        // `freezeDate` (`YYYY-MM-DD[-HH:MM[:SS]][-±HHMM]`) viewed in UTC.
+        : parseTjDate(freezeDate, "UTC",);
+      cutOff = temporal.Instant.fromEpochMilliseconds(
+        Math.floor(zoned.toInstant().epochMilliseconds / 3_600_000,) *
+          3_600_000,
+      );
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error,);
       handler.error("tj3_ivld_freeze_date", `Invalid freeze date: ${text}`,);
@@ -500,10 +515,13 @@ export class TaskJuggler {
       project.reports.removeProperty(report,);
     }
 
-    // Ruby: `now #{freezeDate}` — `TjTime#to_s` without a format uses
+    // Ruby: `now #{freezeDate}` — the legacy default `to_s` uses
     // `%Y-%m-%d-%H:%M[-%S]-%z`. The cut-off is aligned to the hour, so seconds
     // never appear; the offset stays explicit so the `.tji` reloads identically.
-    const now = cutOff.to_s("%Y-%m-%d-%H:%M-%z",);
+    const now = formatTemporal(
+      instantToZonedDateTime(cutOff, "UTC",),
+      "%Y-%m-%d-%H:%M-%z",
+    );
     return {
       files: [
         { fileName: headerFile, contents: `now ${now}\n`, },
@@ -523,7 +541,7 @@ export class TaskJuggler {
     project: Project,
     name: string,
     scenarioIdx: number,
-    cutOff: TjTime,
+    cutOff: Instant,
     taskBookings: boolean,
   ): Report {
     const report = new Report(project, "_bookings_", name, null,);
@@ -703,7 +721,9 @@ export class TaskJuggler {
     const handler = MessageHandlerInstance.instance;
     const errorCount = handler.errors;
 
-    const parsed = this.parseSheet<[Resource, TjTime, TjTime,]>(
+    // `statusSheet` yields `[resource, start, end]` as project-zoned
+    // `ZonedDateTime` (tracking.ts); `Query` takes their absolute instants.
+    const parsed = this.parseSheet<[Resource, ZonedDateTime, ZonedDateTime,]>(
       project,
       fileName,
       content,
@@ -718,8 +738,8 @@ export class TaskJuggler {
       property: resource as PropertyTreeNode,
       scopeProperty: null,
       scenarioIdx,
-      start,
-      end,
+      start: start.toInstant(),
+      end: end.toInstant(),
       timeFormat: "%Y-%m-%d",
       selfContained: true,
     },);

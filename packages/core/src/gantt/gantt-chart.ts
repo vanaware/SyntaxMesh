@@ -23,7 +23,11 @@ import type { PropertyTreeNode, } from "../model/property-tree-node.ts";
 import type { Task, } from "../model/task.ts";
 import { XMLElement, } from "../xml/xml-element.ts";
 import type { XMLElementLike, } from "../xml/xml-element-like.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  type ZonedDateTime,
+  zonedSecondsDiff,
+  zonedStepsTo,
+} from "../time/temporal.ts";
 import {
   arrowHeadToHTML,
   lineToHTML as graphicsLineToHTML,
@@ -39,14 +43,14 @@ import type {
 import { GanttRouter, } from "./gantt-router.ts";
 import type { FromToPoint, RoutePoint, } from "./gantt-router.ts";
 
-/** `TjTime` method that counts the steps between two dates (Ruby `:sym`). */
-export type StepsToFunc =
-  | "hoursTo"
-  | "daysTo"
-  | "weeksTo"
-  | "monthsTo"
-  | "quartersTo"
-  | "yearsTo";
+/** Calendar unit that counts the steps between two dates of a scale. */
+export type GanttStepUnit =
+  | "hour"
+  | "day"
+  | "week"
+  | "month"
+  | "quarter"
+  | "year";
 
 /** One horizontal scale of the chart (Ruby hash of `@@scales`). */
 export interface GanttScale {
@@ -54,8 +58,8 @@ export interface GanttScale {
   readonly name: string;
   /** Width of one step of the scale, in pixels. */
   readonly stepSize: number;
-  /** `TjTime` method that counts the steps between period start and end. */
-  readonly stepsToFunc: StepsToFunc;
+  /** Unit that counts the steps between period start and end. */
+  readonly unit: GanttStepUnit;
   /**
    * Minimum duration (seconds) of an off-time interval to be drawn. `<= 0`
    * disables the zones on this scale (`GanttLine#generateTimeOffZones`).
@@ -84,44 +88,44 @@ export class GanttChart implements SpecialCell {
   /**
    * Possible scales, from the finest to the coarsest (Ruby `@@scales`).
    *
-   * `stepSize` is the width of one step in pixels; `stepsToFunc` the `TjTime`
-   * method that counts the steps; `minTimeOff` the smallest visible off-time.
+   * `stepSize` is the width of one step in pixels; `unit` counts the steps;
+   * `minTimeOff` the smallest visible off-time.
    */
   static readonly SCALES: readonly GanttScale[] = [
-    { name: "hour", stepSize: 20, stepsToFunc: "hoursTo", minTimeOff: 5 * 60, },
+    { name: "hour", stepSize: 20, unit: "hour", minTimeOff: 5 * 60, },
     {
       name: "day",
       stepSize: 20,
-      stepsToFunc: "daysTo",
+      unit: "day",
       minTimeOff: 6 * 60 * 60,
     },
     {
       name: "week",
       stepSize: 20,
-      stepsToFunc: "weeksTo",
+      unit: "week",
       minTimeOff: 24 * 60 * 60,
     },
     {
       name: "month",
       stepSize: 35,
-      stepsToFunc: "monthsTo",
+      unit: "month",
       minTimeOff: 5 * 24 * 60 * 60,
     },
     {
       name: "quarter",
       stepSize: 28,
-      stepsToFunc: "quartersTo",
+      unit: "quarter",
       minTimeOff: -1,
     },
-    { name: "year", stepSize: 20, stepsToFunc: "yearsTo", minTimeOff: -1, },
+    { name: "year", stepSize: 20, unit: "year", minTimeOff: -1, },
   ];
 
   /** Start of the reported period (`null` before generating). */
-  start: TjTime | null = null;
+  start: ZonedDateTime | null = null;
   /** End of the reported period (`null` before generating). */
-  end: TjTime | null = null;
+  end: ZonedDateTime | null = null;
   /** Date used as "today" (the `nowline` vertical line). */
-  readonly now: TjTime;
+  readonly now: ZonedDateTime;
   /** `true` when weeks start on Monday. */
   readonly weekStartsMonday: boolean;
   /** Header of the chart (created by `generateByScale`). */
@@ -133,7 +137,7 @@ export class GanttChart implements SpecialCell {
   /** `TableReport` owning the chart (used for the legend). */
   table: GanttChartTable | null = null;
   /** Reference date of the `markdateline` line (optional). */
-  readonly markdate: TjTime | null;
+  readonly markdate: ZonedDateTime | null;
   /** Visible width; smaller than `width` → scrollbar. */
   viewWidth: number | null = null;
 
@@ -166,11 +170,11 @@ export class GanttChart implements SpecialCell {
    * @param markdate Date of the reference line, or `null`.
    */
   constructor(
-    now: TjTime,
+    now: ZonedDateTime,
     weekStartsMonday: boolean,
     columnDef: TableColumnDefinition,
     table: GanttChartTable | null = null,
-    markdate: TjTime | null = null,
+    markdate: ZonedDateTime | null = null,
   ) {
     this.now = now;
     this.columnDef = columnDef;
@@ -213,8 +217,8 @@ export class GanttChart implements SpecialCell {
    * @param width Width of the chart, in pixels.
    */
   generateByWidth(
-    periodStart: TjTime,
-    periodEnd: TjTime,
+    periodStart: ZonedDateTime,
+    periodEnd: ZonedDateTime,
     width: number,
   ): void {
     this.start = periodStart;
@@ -233,15 +237,18 @@ export class GanttChart implements SpecialCell {
    * @throws Error When `scaleName` is not one of the known scales.
    */
   generateByScale(
-    periodStart: TjTime,
-    periodEnd: TjTime,
+    periodStart: ZonedDateTime,
+    periodEnd: ZonedDateTime,
     scaleName: string,
   ): void {
     this.start = periodStart;
     this.end = periodEnd;
     this.scale = this.scaleByName(scaleName,);
     this.stepSize = this.scale.stepSize;
-    const steps = periodStart[this.scale.stepsToFunc](periodEnd,);
+    // Temporal totals are fractional; scale geometry counts whole started steps.
+    const steps = Math.ceil(
+      zonedStepsTo(periodStart, periodEnd, this.scale.unit,),
+    );
     this.width = this.stepSize * steps;
 
     // `this` only satisfies `GanttHeaderChart` once `scale` is set; the cast
@@ -336,7 +343,7 @@ export class GanttChart implements SpecialCell {
    * @returns The X coordinate, in pixels.
    * @throws Error When the chart has not been generated yet.
    */
-  dateToX(date: TjTime,): number {
+  dateToX(date: ZonedDateTime,): number {
     const start = this.start;
     const end = this.end;
     if (start === null || end === null) {
@@ -345,7 +352,8 @@ export class GanttChart implements SpecialCell {
       );
     }
     return Math.trunc(
-      (this.width / end.diff(start,)) * date.diff(start,),
+      (this.width / zonedSecondsDiff(end, start,)) *
+        zonedSecondsDiff(date, start,),
     );
   }
 

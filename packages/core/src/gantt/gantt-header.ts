@@ -21,7 +21,18 @@
  */
 import { compat, } from "../compat.ts";
 import type { TableColumnDefinition, } from "../reports/table-column-definition.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  formatTemporal,
+  type ZonedDateTime,
+  zonedDayStart,
+  zonedHourStart,
+  zonedLessThan,
+  zonedMonthStart,
+  zonedQuarterStart,
+  zonedStep,
+  zonedWeekStart,
+  zonedYearStart,
+} from "../time/temporal.ts";
 import { XMLElement, } from "../xml/xml-element.ts";
 import type { XMLElementLike, } from "../xml/xml-element-like.ts";
 import { GanttHeaderScaleItem, } from "./gantt-header-scale-item.ts";
@@ -29,13 +40,13 @@ import { GanttHeaderScaleItem, } from "./gantt-header-scale-item.ts";
 /** Minimal view of the chart consumed by the header. */
 export interface GanttHeaderChart {
   /** First date of the reported period. */
-  readonly start: TjTime;
+  readonly start: ZonedDateTime;
   /** Last date of the reported period. */
-  readonly end: TjTime;
+  readonly end: ZonedDateTime;
   /** Date considered "today" (the `nowline`). */
-  readonly now: TjTime;
+  readonly now: ZonedDateTime;
   /** Reference date of the `markdateline`, or `null`. */
-  readonly markdate: TjTime | null;
+  readonly markdate: ZonedDateTime | null;
   /** Whether the weeks start on Monday. */
   readonly weekStartsMonday: boolean;
   /** Width of the chart, in pixels. */
@@ -52,13 +63,13 @@ export interface GanttHeaderChart {
    * @param date Date to map onto the X axis.
    * @returns The X coordinate, in pixels.
    */
-  dateToX(date: TjTime,): number;
+  dateToX(date: ZonedDateTime,): number;
 }
 
 /** Anchoring function of the start of a cell (Ruby `beginOfFunc`). */
-type BeginOfFunc = (t: TjTime,) => TjTime;
+type BeginOfFunc = (t: ZonedDateTime,) => ZonedDateTime;
 /** Function that advances one cell (Ruby `sameTimeNextFunc`). */
-type SameTimeNextFunc = (t: TjTime,) => TjTime;
+type SameTimeNextFunc = (t: ZonedDateTime,) => ZonedDateTime;
 
 /** Chart header: scales, grid lines and reference lines. */
 export class GanttHeader {
@@ -74,7 +85,7 @@ export class GanttHeader {
   /** X of the `markdate` line; `null` when outside the chart. */
   markdateLineX: number | null = null;
   /** Start dates of the small-scale cells (plus the end of the last one). */
-  readonly cellStartDates: TjTime[] = [];
+  readonly cellStartDates: ZonedDateTime[] = [];
   /** Height of the header in pixels (mutable: the chart adjusts it later). */
   height = 39;
 
@@ -124,16 +135,16 @@ export class GanttHeader {
           this.largeScale,
           0,
           h,
-          (t,) => t.midnight(),
-          (t,) => t.sameTimeNextDay(),
+          (t,) => zonedDayStart(t,),
+          (t,) => zonedStep(t, "day",),
           fmt1("%A %Y-%m-%d",),
         );
         this.genHeaderScale(
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.beginOfHour(),
-          (t,) => t.sameTimeNextHour(),
+          (t,) => zonedHourStart(t,),
+          (t,) => zonedStep(t, "hour",),
           fmt2("%H",),
         );
         break;
@@ -142,16 +153,16 @@ export class GanttHeader {
           this.largeScale,
           0,
           h,
-          (t,) => t.beginOfMonth(),
-          (t,) => t.sameTimeNextMonth(),
+          (t,) => zonedMonthStart(t,),
+          (t,) => zonedStep(t, "month",),
           fmt1("%b %Y",),
         );
         this.genHeaderScale(
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.midnight(),
-          (t,) => t.sameTimeNextDay(),
+          (t,) => zonedDayStart(t,),
+          (t,) => zonedStep(t, "day",),
           fmt2("%d",),
         );
         break;
@@ -160,16 +171,16 @@ export class GanttHeader {
           this.largeScale,
           0,
           h,
-          (t,) => t.beginOfMonth(),
-          (t,) => t.sameTimeNextMonth(),
+          (t,) => zonedMonthStart(t,),
+          (t,) => zonedStep(t, "month",),
           fmt1("%b %Y",),
         );
         this.genHeaderScale(
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.beginOfWeek(this.chart.weekStartsMonday,),
-          (t,) => t.sameTimeNextWeek(),
+          (t,) => zonedWeekStart(t, this.chart.weekStartsMonday,),
+          (t,) => zonedStep(t, "week",),
           fmt2("%d",),
         );
         break;
@@ -178,16 +189,16 @@ export class GanttHeader {
           this.largeScale,
           0,
           h,
-          (t,) => t.beginOfYear(),
-          (t,) => t.sameTimeNextYear(),
+          (t,) => zonedYearStart(t,),
+          (t,) => zonedStep(t, "year",),
           fmt1("%Y",),
         );
         this.genHeaderScale(
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.beginOfMonth(),
-          (t,) => t.sameTimeNextMonth(),
+          (t,) => zonedMonthStart(t,),
+          (t,) => zonedStep(t, "month",),
           fmt2("%b",),
         );
         break;
@@ -196,16 +207,16 @@ export class GanttHeader {
           this.largeScale,
           0,
           h,
-          (t,) => t.beginOfYear(),
-          (t,) => t.sameTimeNextYear(),
+          (t,) => zonedYearStart(t,),
+          (t,) => zonedStep(t, "year",),
           fmt1("%Y",),
         );
         this.genHeaderScale(
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.beginOfQuarter(),
-          (t,) => t.sameTimeNextQuarter(),
+          (t,) => zonedQuarterStart(t,),
+          (t,) => zonedStep(t, "quarter",),
           fmt2("Q%Q",),
         );
         break;
@@ -215,8 +226,8 @@ export class GanttHeader {
           this.smallScale,
           h + 1,
           h,
-          (t,) => t.beginOfYear(),
-          (t,) => t.sameTimeNextYear(),
+          (t,) => zonedYearStart(t,),
+          (t,) => zonedStep(t, "year",),
           fmt1("%Y",),
         );
         break;
@@ -250,7 +261,7 @@ export class GanttHeader {
     timeformat: string,
   ): void {
     let t = beginOf(this.chart.start,);
-    while (t.lessThan(this.chart.end,)) {
+    while (zonedLessThan(t, this.chart.end,)) {
       const nextT = sameTimeNext(t,);
       // End of the cell, keeping 1px for the border.
       const xR = this.xOf(nextT,) - 1;
@@ -262,7 +273,9 @@ export class GanttHeader {
       } else {
         this.cellStartDates.push(t,);
       }
-      scale.push(new GanttHeaderScaleItem(t.to_s(timeformat,), x, y, w, h,),);
+      scale.push(
+        new GanttHeaderScaleItem(formatTemporal(t, timeformat,), x, y, w, h,),
+      );
       t = nextT;
     }
     // Closes the cell list with the end date of the last one.
@@ -300,7 +313,7 @@ export class GanttHeader {
    * @param t Date to map onto the X axis.
    * @returns The truncated X coordinate, in pixels.
    */
-  private xOf(t: TjTime,): number {
+  private xOf(t: ZonedDateTime,): number {
     return Math.trunc(this.chart.dateToX(t,),);
   }
 }

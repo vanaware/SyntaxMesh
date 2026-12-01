@@ -18,6 +18,7 @@ import {
   snapshotAST,
 } from "./helpers/ast-snapshot.ts";
 import type { Project, } from "../src/model/project.ts";
+import { temporal, } from "../src/time/temporal.ts";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -106,6 +107,12 @@ describe("serializeValue", () => {
     const a = serializeValue({ x: 1, y: 2, },);
     const b = serializeValue({ y: 2, x: 1, },);
     assertEquals(a, b,);
+  });
+
+  it("Temporal Instant preserva nanossegundos exatos do epoch", () => {
+    const instant = temporal.Instant.from("2026-01-01T00:00:00.123456789Z",);
+
+    assertEquals(serializeValue(instant,), "instant:1767225600123456789",);
   });
 
   it("lineNo/columnNo são ignorados (offsets de tradução)", () => {

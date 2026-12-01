@@ -58,7 +58,7 @@ export class TsSummaryApp extends SheetAppBase {
    * @param options Typed options produced by the CLI layer.
    */
   constructor(options: TsSummaryAppOptions = {},) {
-    // Ruby: `@date = TjTime.new.nextDayOfWeek(1).to_s('%Y-%m-%d')`.
+    // Ruby: `@date = LegacyTime.new.nextDayOfWeek(1).to_s('%Y-%m-%d')`.
     super("tj3ts_summary", 1, options,);
 
     this.handler = new TimeSheetSummary(this.appName,);

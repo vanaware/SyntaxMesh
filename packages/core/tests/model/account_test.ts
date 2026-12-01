@@ -6,7 +6,7 @@ import { Account, } from "../../src/model/account.ts";
 import { AccountScenario, } from "../../src/model/account-scenario.ts";
 import { AttributeType, } from "../../src/attributes/attribute-type.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("Account", () => {
   let project: Project;
@@ -317,7 +317,7 @@ describe("Account: note + diário (extensão Fase 10 Complemento C0)", () => {
     const account = new Account(project, "acc1", "Costs", null,);
     const entry = new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-10-15",),
+      parseTjDate("2026-10-15", "UTC",),
       "Orçamento aprovado",
       account,
     );

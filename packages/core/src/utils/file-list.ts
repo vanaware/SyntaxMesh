@@ -11,22 +11,27 @@
  * @see docs/syntaxmesh/decisoes/029-journal-alertlevel.md
  */
 
+import { type Instant, temporal, } from "../time/temporal.ts";
+
+const systemClock = (): Instant => temporal.Now.instant();
+
 /** Name of a file that was read and the instant it entered the list. */
 export class FileRecord {
   /** File name as reported by `FileList` (relative to the project). */
   readonly name: string;
 
-  /** Creation instant of the record (ms since the epoch). */
-  readonly mtime: number;
+  /** Instant at which the record was created. */
+  readonly mtime: Instant;
 
   /**
    * Ruby `initialize(fileName)` — stores the name and the current time.
    *
    * @param fileName File name as reported by `FileList`.
+   * @param clock Source of the record instant; defaults to the system clock.
    */
-  constructor(fileName: string,) {
+  constructor(fileName: string, clock: () => Instant = systemClock,) {
     this.name = fileName;
-    this.mtime = Date.now();
+    this.mtime = clock();
   }
 
   /**
@@ -46,6 +51,16 @@ export class FileRecord {
 /** Unique list of file names, with the registry of each one. */
 export class FileList {
   private readonly files = new Map<string, FileRecord>();
+  private readonly clock: () => Instant;
+
+  /**
+   * Creates an empty file registry.
+   *
+   * @param clock Source of each record instant; defaults to the system clock.
+   */
+  constructor(clock: () => Instant = systemClock,) {
+    this.clock = clock;
+  }
 
   /** Records in insertion order. */
   get records(): FileRecord[] {
@@ -64,7 +79,7 @@ export class FileList {
    */
   add(fileName: string,): void {
     if (fileName === "." || this.files.has(fileName,)) return;
-    this.files.set(fileName, new FileRecord(fileName,),);
+    this.files.set(fileName, new FileRecord(fileName, this.clock,),);
   }
 
   /**

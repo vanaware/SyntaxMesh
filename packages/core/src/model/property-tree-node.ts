@@ -15,6 +15,7 @@ import type { SourceFileInfo, } from "../source-file-info.ts";
 import { RichText, } from "../richtext/rich-text.ts";
 import { RTFHandlers, } from "../richtext/handlers/rtf-handlers.ts";
 import type { Query, } from "../query/query.ts";
+import { legacyJournalQuery, } from "./journal-query-adapter.ts";
 import type { JournalEntry, } from "./journal.ts";
 export { PropertySet, };
 export type { SourceFileInfo, };
@@ -918,7 +919,7 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
 
   /** Full journal of the property (Ruby `query_journal`). */
   query_journal(query: Query,): void {
-    query.project?.journal.to_rti(query,);
+    query.project?.journal.to_rti(legacyJournalQuery(query,),);
   }
 
   /**
@@ -930,7 +931,11 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
   query_alert(query: Query,): void {
     const journal = query.project?.journal;
     if (!journal) return;
-    const alert = journal.alertLevel(query.end, this, query,);
+    const alert = journal.alertLevel(
+      query.end,
+      this,
+      legacyJournalQuery(query,),
+    );
     query.sortable = query.numerical = alert;
     const levels = query.project?.get("alertLevels",) as
       | Array<{ id: string; name: string; color: string }>
@@ -957,7 +962,7 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
         this,
         1,
         query.start,
-        query,
+        legacyJournalQuery(query,),
       ),
       query,
       true,
@@ -972,7 +977,7 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
         this,
         1,
         query.start,
-        query,
+        legacyJournalQuery(query,),
       ),
       query,
       false,
@@ -1016,8 +1021,16 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
   query_alerttrend(query: Query,): void {
     const journal = query.project?.journal;
     if (!journal) return;
-    const startAlert = journal.alertLevel(query.start, this, query,);
-    const endAlert = journal.alertLevel(query.end, this, query,);
+    const startAlert = journal.alertLevel(
+      query.start,
+      this,
+      legacyJournalQuery(query,),
+    );
+    const endAlert = journal.alertLevel(
+      query.end,
+      this,
+      legacyJournalQuery(query,),
+    );
     if (startAlert < endAlert) {
       query.sortable = 0;
       query.string = "Up";
@@ -1041,7 +1054,7 @@ export class PropertyTreeNode implements PropertyLike, AttributeContainer {
   ): void {
     const rti = query.project!.journal.messagesRti(
       entries,
-      query,
+      legacyJournalQuery(query,),
       longVersion,
     );
     if (!rti) return;

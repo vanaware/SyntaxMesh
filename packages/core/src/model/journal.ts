@@ -11,7 +11,7 @@
  * cascading removal when the entity is destroyed. The Breakdown/RDO blocks of
  * phase 14 Complemento consume `entriesBy*`/`entriesByDate`.
  */
-import type { TjTime, } from "../time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../time/temporal.ts";
 import type { SourceFileInfo, } from "../source-file-info.ts";
 import { type PropertyTreeNode, } from "./property-tree-node.ts";
 import { Task, } from "./task.ts";
@@ -29,6 +29,11 @@ import {
   type JournalSorting,
 } from "./journal-entry-list.ts";
 import type { Project, } from "./project.ts";
+import {
+  formatJournalDate,
+  type JournalDateInput,
+  normalizeJournalDate,
+} from "./journal-query-adapter.ts";
 
 /** Markup dialect of an entry body (`markdown` is the default). */
 export type EntryFormat = "markdown" | "richtext";
@@ -37,7 +42,7 @@ export type EntryFormat = "markdown" | "richtext";
  * Fields of `Query` used while rendering the journal.
  *
  * A structural subset of `Query`, so the model layer does not depend on the
- * query layer. The real query object satisfies it.
+ * query layer. Canonical queries are adapted by {@link legacyJournalQuery}.
  *
  * @see docs/taskjuggler/lib/taskjuggler/Journal.rb:to_rti
  */
@@ -47,9 +52,9 @@ export interface JournalQueryLike {
   /** Property the entries are restricted to. */
   property?: PropertyTreeNode | null;
   /** Start of the reporting interval. */
-  start?: TjTime | null;
+  start?: ZonedDateTime | null;
   /** End of the reporting interval. */
-  end?: TjTime | null;
+  end?: ZonedDateTime | null;
   /** Format used for dates in the rendered output. */
   timeFormat?: string | null;
   /** When `true`, icons are replaced by inline text markers. */
@@ -67,6 +72,11 @@ export interface JournalQueryLike {
   /** Result slot the renderer writes the rich text into. */
   rti?: unknown;
 }
+
+export {
+  type JournalQuerySource,
+  legacyJournalQuery,
+} from "./journal-query-adapter.ts";
 
 /** Does `query.journalAttributes` contain `name`? (`*` = all attributes). */
 function hasJournalAttribute(
@@ -133,7 +143,7 @@ export class JournalEntry {
   /** Journal this entry belongs to. */
   readonly journal: Journal;
   /** Date the entry is reported for. */
-  readonly date: TjTime;
+  readonly date: ZonedDateTime;
   /** One-line title of the entry. */
   readonly headline: string;
   /** Property the entry is attached to, or `null` for a project-wide entry. */
@@ -171,13 +181,13 @@ export class JournalEntry {
    */
   constructor(
     journal: Journal,
-    date: TjTime,
+    date: JournalDateInput,
     headline: string,
     property: PropertyTreeNode | null,
     sourceFileInfo: SourceFileInfo | null = null,
   ) {
     this.journal = journal;
-    this.date = date;
+    this.date = normalizeJournalDate(date, journal.timeZone,)!;
     this.headline = headline;
     this.property = property;
     this.sourceFileInfo = sourceFileInfo;
@@ -242,7 +252,9 @@ export class JournalEntry {
     const showAuthor = hasJournalAttribute(query, "author",) && !!this.author;
     if (showDate || showAuthor) rText += "''Reported ";
     if (showDate) {
-      rText += `on ${this.date.to_s(query.timeFormat ?? undefined,)} `;
+      rText += `on ${
+        formatJournalDate(this.date, query.timeFormat ?? undefined,)
+      } `;
     }
     if (showAuthor) {
       const author = this.author as { name?: string };
@@ -315,7 +327,12 @@ type IndexedEntity = Task | Resource | Material | Account;
 
 /** Ascending date comparator (stable ordering of the index buckets). */
 function byDate(a: JournalEntry, b: JournalEntry,): number {
-  return a.date.compareTo(b.date,);
+  return temporal.Instant.compare(a.date.toInstant(), b.date.toInstant(),);
+}
+
+/** Compares journal dates by absolute instant, regardless of their zone. */
+function compareDates(a: ZonedDateTime, b: ZonedDateTime,): number {
+  return temporal.Instant.compare(a.toInstant(), b.toInstant(),);
 }
 
 /**
@@ -328,6 +345,19 @@ function byDate(a: JournalEntry, b: JournalEntry,): number {
 export class Journal {
   /** Canonical list of all entries (Ruby `@entries`). */
   readonly entryList = new JournalEntryList();
+
+  /** Explicit timezone used to normalize entry dates. */
+  private readonly projectTimeZone: () => string;
+
+  /** Creates a journal, defaulting standalone instances to UTC. */
+  constructor(timeZone: () => string = () => "UTC",) {
+    this.projectTimeZone = timeZone;
+  }
+
+  /** Timezone used for journal date normalization and formatting. */
+  get timeZone(): string {
+    return this.projectTimeZone();
+  }
 
   /** Entries per property (Ruby `@propertyToEntries`), in arrival order. */
   private readonly propertyToEntries = new Map<
@@ -468,9 +498,9 @@ export class Journal {
   }
 
   /** Entries inside the date range (both bounds inclusive), sorted by date. */
-  entriesByDate(start: TjTime, end: TjTime,): JournalEntry[] {
+  entriesByDate(start: ZonedDateTime, end: ZonedDateTime,): JournalEntry[] {
     return this.entries.filter((e,) =>
-      e.date.compareTo(start,) >= 0 && e.date.compareTo(end,) <= 0
+      compareDates(e.date, start,) >= 0 && compareDates(e.date, end,) <= 0
     ).slice().sort(byDate,);
   }
 
@@ -741,7 +771,7 @@ export class Journal {
     for (const entry of entries) {
       let frame = `==== <nowiki>${entry.headline}</nowiki> ====\n`;
       frame += `''Reported on ${
-        entry.date.to_s(query.timeFormat ?? undefined,)
+        formatJournalDate(entry.date, query.timeFormat ?? undefined,)
       }'' `;
       if (entry.author) {
         const author = entry.author as { name?: string };
@@ -782,8 +812,8 @@ export class Journal {
    */
   entriesByTask(
     task: PropertyTreeNode,
-    startDate: TjTime | null = null,
-    endDate: TjTime | null = null,
+    startDate: ZonedDateTime | null = null,
+    endDate: ZonedDateTime | null = null,
     logExp: unknown = null,
     resource: Resource | null = null,
     alertLevel: number | null = null,
@@ -792,8 +822,8 @@ export class Journal {
     const prop = unwrap(task,);
     for (const entry of this.entryList) {
       if (unwrap(entry.property,) !== prop) continue;
-      if (startDate && entry.date.compareTo(startDate,) < 0) continue;
-      if (endDate && entry.date.compareTo(endDate,) >= 0) continue;
+      if (startDate && compareDates(entry.date, startDate,) < 0) continue;
+      if (endDate && compareDates(entry.date, endDate,) >= 0) continue;
       if (resource && entry.author !== resource) continue;
       if (alertLevel !== null && entry.alertLevel < alertLevel) continue;
       if (entry.headline === "" || hidden(entry, logExp,)) continue;
@@ -805,8 +835,8 @@ export class Journal {
   /** Entries of a task and of all of its sub-tasks (Ruby `entriesByTaskR`). */
   entriesByTaskR(
     task: PropertyTreeNode,
-    startDate: TjTime | null = null,
-    endDate: TjTime | null = null,
+    startDate: ZonedDateTime | null = null,
+    endDate: ZonedDateTime | null = null,
     logExp: unknown = null,
     resource: Resource | null = null,
     alertLevel: number | null = null,
@@ -842,8 +872,8 @@ export class Journal {
    */
   entriesByResource(
     resource: Resource,
-    startDate: TjTime | null = null,
-    endDate: TjTime | null = null,
+    startDate: ZonedDateTime | null = null,
+    endDate: ZonedDateTime | null = null,
     logExp: unknown = null,
     task: PropertyTreeNode | null = null,
     alertLevel: number | null = null,
@@ -853,8 +883,8 @@ export class Journal {
     const taskPtn = task ? unwrap(task,) : null;
     for (const entry of this.entryList) {
       if (unwrap(entry.author as PropertyTreeNode | null,) !== prop) continue;
-      if (startDate && entry.date.compareTo(startDate,) <= 0) continue;
-      if (endDate && entry.date.compareTo(endDate,) > 0) continue;
+      if (startDate && compareDates(entry.date, startDate,) <= 0) continue;
+      if (endDate && compareDates(entry.date, endDate,) > 0) continue;
       if (taskPtn && unwrap(entry.property,) !== taskPtn) continue;
       if (alertLevel !== null && entry.alertLevel < alertLevel) continue;
       if (entry.headline === "" || hidden(entry, logExp,)) continue;
@@ -866,8 +896,8 @@ export class Journal {
   /** Entries of a material (extension 16.21.2; bounds as `entriesByTask`). */
   entriesByMaterial(
     material: Material,
-    startDate: TjTime | null = null,
-    endDate: TjTime | null = null,
+    startDate: ZonedDateTime | null = null,
+    endDate: ZonedDateTime | null = null,
     logExp: unknown = null,
     alertLevel: number | null = null,
   ): JournalEntryList {
@@ -883,8 +913,8 @@ export class Journal {
   /** Entries of an account (extension 16.21.3; bounds as `entriesByTask`). */
   entriesByAccount(
     account: Account,
-    startDate: TjTime | null = null,
-    endDate: TjTime | null = null,
+    startDate: ZonedDateTime | null = null,
+    endDate: ZonedDateTime | null = null,
     logExp: unknown = null,
     alertLevel: number | null = null,
   ): JournalEntryList {
@@ -897,8 +927,8 @@ export class Journal {
    */
   private entriesByLeaf(
     property: PropertyTreeNode,
-    startDate: TjTime | null,
-    endDate: TjTime | null,
+    startDate: ZonedDateTime | null,
+    endDate: ZonedDateTime | null,
     logExp: unknown,
     alertLevel: number | null = null,
   ): JournalEntryList {
@@ -920,8 +950,8 @@ export class Journal {
    * is the read-only view of the canonical list.
    */
   rangeEntries(
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
     logExp: unknown,
     property: PropertyTreeNode | null = null,
     alertLevel: number | null = null,
@@ -929,8 +959,8 @@ export class Journal {
     const list = new JournalEntryList();
     const prop = property ? unwrap(property,) : null;
     for (const entry of this.entryList) {
-      if (start && entry.date.compareTo(start,) < 0) continue;
-      if (end && entry.date.compareTo(end,) > 0) continue;
+      if (start && compareDates(entry.date, start,) < 0) continue;
+      if (end && compareDates(entry.date, end,) > 0) continue;
       if (prop) {
         const ep = unwrap(entry.property,);
         if (ep !== prop && !isChildOf(ep, prop,)) continue;
@@ -950,8 +980,8 @@ export class Journal {
    */
   propertyEntries(
     property: PropertyTreeNode,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
     logExp: unknown,
     recursive = false,
   ): JournalEntry[] {
@@ -964,15 +994,15 @@ export class Journal {
    * Most recent entries of `property` up to `date` (inclusive), all of those
    * that share the same date (Ruby `JournalEntryList#last`).
    */
-  lastBefore(property: PropertyTreeNode, date: TjTime,): JournalEntry[] {
-    let latest: TjTime | null = null;
+  lastBefore(property: PropertyTreeNode, date: ZonedDateTime,): JournalEntry[] {
+    let latest: ZonedDateTime | null = null;
     for (const e of this.entries) {
-      if (e.property !== property || e.date.compareTo(date,) > 0) continue;
-      if (latest === null || e.date.compareTo(latest,) > 0) latest = e.date;
+      if (e.property !== property || compareDates(e.date, date,) > 0) continue;
+      if (latest === null || compareDates(e.date, latest,) > 0) latest = e.date;
     }
     if (latest === null) return [];
     return this.entries.filter((e,) =>
-      e.property === property && e.date.compareTo(latest!,) === 0
+      e.property === property && compareDates(e.date, latest!,) === 0
     );
   }
 
@@ -981,23 +1011,25 @@ export class Journal {
    * entry up to `date`, dropped when an ancestor has a more recent one.
    */
   currentEntries(
-    date: TjTime | null,
+    date: ZonedDateTime | null,
     property: PropertyTreeNode,
     minLevel: number,
-    minDate: TjTime | null,
+    minDate: ZonedDateTime | null,
     logExp: unknown,
   ): JournalEntry[] {
     if (!date) return [];
     let pEntries = this.lastBefore(property, date,).filter((e,) =>
       e.headline !== "" && e.alertLevel >= minLevel &&
       !(e.alertLevel >= minLevel && minDate &&
-        e.date.compareTo(minDate,) < 0)
+        compareDates(e.date, minDate,) < 0)
     );
     if (pEntries.length > 0) {
       let p = property.parent;
       while (p) {
         const pp = this.lastBefore(p, date,);
-        if (pp.length > 0 && pp[0]!.date.compareTo(pEntries[0]!.date,) >= 0) {
+        if (
+          pp.length > 0 && compareDates(pp[0]!.date, pEntries[0]!.date,) >= 0
+        ) {
           return [];
         }
         p = p.parent;
@@ -1017,10 +1049,10 @@ export class Journal {
    * omitted here; it does not change the result.
    */
   currentEntriesR(
-    date: TjTime | null,
+    date: ZonedDateTime | null,
     property: PropertyTreeNode,
     minLevel: number,
-    minDate: TjTime | null,
+    minDate: ZonedDateTime | null,
     query: JournalQueryLike,
   ): JournalEntry[] {
     if (!date) return [];
@@ -1029,7 +1061,7 @@ export class Journal {
     const pEntries = this.lastBefore(property, date,).filter((e,) =>
       e.headline !== "" && e.alertLevel >= minLevel &&
       !(e.alertLevel === minLevel && minDate &&
-        e.date.compareTo(minDate,) < 0)
+        compareDates(e.date, minDate,) < 0)
     );
     let maxPAlertLevel = 0;
     for (const e of pEntries) {
@@ -1037,17 +1069,17 @@ export class Journal {
     }
 
     const cEntries: JournalEntry[] = [];
-    let latestDate: TjTime | null = null;
+    let latestDate: ZonedDateTime | null = null;
     let maxAlertLevel = 0;
     // When this property has an entry, only later child entries matter
     // (`date + 1` = +86400s, faithful to Ruby l.681).
     const childMinDate = pEntries.length > 0
-      ? pEntries[0]!.date.addSeconds(86400,)
+      ? pEntries[0]!.date.add({ seconds: 86400, },)
       : minDate;
 
     const absorb = (entries: JournalEntry[],): void => {
       for (const e of entries) {
-        if (latestDate === null || e.date.compareTo(latestDate,) > 0) {
+        if (latestDate === null || compareDates(e.date, latestDate,) > 0) {
           latestDate = e.date;
         }
         if (e.alertLevel > maxAlertLevel) maxAlertLevel = e.alertLevel;
@@ -1083,7 +1115,7 @@ export class Journal {
     if (
       pEntries.length > 0 &&
       (maxPAlertLevel > maxAlertLevel || latestDate === null ||
-        pEntries[0]!.date.compareTo(latestDate,) >= 0)
+        compareDates(pEntries[0]!.date, latestDate,) >= 0)
     ) {
       entries = pEntries;
     } else {
@@ -1101,7 +1133,7 @@ export class Journal {
    * the highest level among the recursive current entries.
    */
   alertLevel(
-    date: TjTime | null,
+    date: ZonedDateTime | null,
     property: PropertyTreeNode,
     query: JournalQueryLike,
   ): number {
@@ -1117,10 +1149,10 @@ export class Journal {
    * carry the highest level among the recursive current entries.
    */
   alertEntries(
-    date: TjTime | null,
+    date: ZonedDateTime | null,
     property: PropertyTreeNode,
     minLevel: number,
-    minDate: TjTime | null,
+    minDate: ZonedDateTime | null,
     query: JournalQueryLike,
   ): JournalEntry[] {
     let maxLevel = 0;
@@ -1152,7 +1184,7 @@ export class Journal {
     return entries.slice().sort((a, b,) => {
       for (const [attr, dir,] of criteria) {
         let cmp = 0;
-        if (attr === "date") cmp = a.date.compareTo(b.date,);
+        if (attr === "date") cmp = compareDates(a.date, b.date,);
         else if (attr === "alert") cmp = a.alertLevel - b.alertLevel;
         else if (attr === "seqno") {
           cmp = (seq.get(a,) ?? 0) - (seq.get(b,) ?? 0);

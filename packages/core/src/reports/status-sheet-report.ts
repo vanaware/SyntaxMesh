@@ -24,13 +24,22 @@ import type { JournalEntry, } from "../model/journal.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import { registerContentFactory, } from "../model/report-content.ts";
 import { Query, } from "../query/query.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import type { LogicalExpression, } from "../logic/logical-expression.ts";
 import type { AlertLevelDefinition, } from "../model/alert-levels.ts";
 import type { Material, } from "../model/material.ts";
 import type { MaterialAllocation, } from "../model/material-allocation.ts";
 import type { TimeSheetRecord, } from "../timesheet/time-sheet-record.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  toInstant,
+  type ZonedDateTime,
+  zonedToStr,
+} from "../time/temporal.ts";
 import { ReportBase, } from "./report-base.ts";
+import {
+  formatJournalDate,
+  legacyJournalQuery,
+} from "../model/journal-query-adapter.ts";
 
 /** Tasks a manager is responsible for (Ruby `ManagerResponsibilities`). */
 export class ManagerResponsibilities {
@@ -138,8 +147,8 @@ export class StatusSheetReport extends ReportBase {
       loadUnit: "days",
       timeFormat: "%Y-%m-%d",
       currencyFormat: this.a("currencyFormat",),
-      start: this.a("start",),
-      end: this.a("end",),
+      start: queryDateFromLegacy(this.a("start",), project.timezone,),
+      end: queryDateFromLegacy(this.a("end",), project.timezone,),
       hideJournalEntry: this.a("hideJournalEntry",),
       journalMode: this.a("journalMode",),
       journalAttributes: this.a("journalAttributes",),
@@ -164,8 +173,12 @@ export class StatusSheetReport extends ReportBase {
     );
     taskList.sort();
 
-    const start = this.a("start",) as TjTime;
-    const end = this.a("end",) as TjTime;
+    // Journal windows are canonical `ZonedDateTime`. The template header is
+    // rendered from the raw report attribute through `queryDateFromLegacy` +
+    // `zonedToStr` (the canonical `LegacyTime#to_s` equivalent), matching the
+    // `TimeSheetReport` header so the emitted date keeps the same offset.
+    const start: ZonedDateTime = resourceList.query!.start!;
+    const end: ZonedDateTime = resourceList.query!.end!;
 
     for (const resource of resourceList.toArray()) {
       // Status sheets only make sense for leaf resources.
@@ -197,8 +210,8 @@ export class StatusSheetReport extends ReportBase {
           end,
           task,
           0,
-          start.addSeconds(1,),
-          resourceList.query!,
+          start.add({ seconds: 1, },),
+          legacyJournalQuery(resourceList.query!,),
         );
         if (entries.length === 0) continue;
         manager.responsibilities.push(
@@ -214,15 +227,22 @@ export class StatusSheetReport extends ReportBase {
   to_tjp(): string {
     const levels = this.project.get("alertLevels",) as AlertLevelDefinition[];
     const timeFormat = (this.a("timeFormat",) as string | null) ?? "%Y-%m-%d";
-    const start = this.a("start",) as TjTime;
-    const end = this.a("end",) as TjTime;
+    const start = queryDateFromLegacy(
+      this.a("start",),
+      this.project.timezone,
+    )!;
+    const end = queryDateFromLegacy(
+      this.a("end",),
+      this.project.timezone,
+    )!;
     let file = "";
 
     for (const manager of this.managers) {
       const resource = manager.resource;
       file += "# --------8<--------8<--------\n";
-      file +=
-        `statussheet ${resource.fullId} ${start.to_s()} - ${end.to_s()} {\n\n`;
+      file += `statussheet ${resource.fullId} ${zonedToStr(start,)} - ${
+        zonedToStr(end,)
+      } {\n\n`;
 
       if (manager.responsibilities.length === 0) {
         file += "  # This resource is not responsible for any task.\n\n";
@@ -239,7 +259,7 @@ export class StatusSheetReport extends ReportBase {
             const alertLevel = levels[entry.alertLevel]?.id ??
               String(entry.alertLevel,);
             file += `    # status ${alertLevel} "${entry.headline}" {\n`;
-            file += `    #   # Date: ${entry.date.to_s()}\n`;
+            file += `    #   # Date: ${formatJournalDate(entry.date,)}\n`;
             const tsRecord = entry.timeSheetRecord as TimeSheetRecord | null;
             if (tsRecord) {
               file += "    #   # ";
@@ -254,9 +274,14 @@ export class StatusSheetReport extends ReportBase {
                 }
               } else {
                 const actualEnd = tsRecord.actualEnd();
-                file += `   End: ${actualEnd?.to_s(timeFormat,) ?? ""} `;
-                if (!sameTime(actualEnd, tsRecord.planEnd(),)) {
-                  file += `(${tsRecord.planEnd()?.to_s(timeFormat,) ?? ""}) `;
+                const planEnd = tsRecord.planEnd();
+                file += `   End: ${
+                  actualEnd ? zonedToStr(actualEnd, timeFormat,) : ""
+                } `;
+                if (!sameTime(actualEnd, planEnd,)) {
+                  file += `(${
+                    planEnd ? zonedToStr(planEnd, timeFormat,) : ""
+                  }) `;
                 }
               }
               file += "\n";
@@ -359,10 +384,13 @@ export function indentBlock(indent: number, text: string,): string {
   return out;
 }
 
-/** Compares `TjTime | null` (Ruby `==`). */
-function sameTime(a: TjTime | null, b: TjTime | null,): boolean {
+/** Compares canonical `ZonedDateTime | null` by instant (Ruby `==`). */
+function sameTime(
+  a: ZonedDateTime | null,
+  b: ZonedDateTime | null,
+): boolean {
   if (a === null || b === null) return a === b;
-  return a.equals(b,);
+  return toInstant(a,).epochMilliseconds === toInstant(b,).epochMilliseconds;
 }
 
 /** Ruby `Float#to_s`: integers gain `.0` (`20.0`, not `20`). */

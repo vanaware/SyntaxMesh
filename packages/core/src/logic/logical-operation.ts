@@ -5,7 +5,7 @@
  * `LogicalExpression`: it holds an `operand1`, an optional `operator` and an
  * optional `operand2`. Operands may be other `LogicalOperation` nodes, leaves
  * (`LogicalAttribute`/`LogicalFlag`/`LogicalFunction`) or primitive values
- * (`TjTime`/number/string) wrapped in a node without an operator.
+ * (`ZonedDateTime`/number/string) wrapped in a node without an operator.
  *
  * Conventions (ADR 024):
  *  - No precedence: the tree is left-associative.
@@ -14,13 +14,65 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/LogicalOperation.rb
  */
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  parseDate,
+  parseDateTime,
+  parseInstant,
+  plainDateToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import type { RichTextIntermediate, } from "../attributes/rich/rich-text-port.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import type { Query, } from "../query/query.ts";
 import type { LogicalExpression, } from "./logical-expression.ts";
 
 /** Result of the coercion used by ordered binary comparisons. */
-type Ordered = number | string | TjTime;
+type Ordered = number | string | ZonedDateTime;
+
+/** Parses a logical date string in the explicit project timezone. */
+export function parseLogicalDate(
+  value: string,
+  timeZone: string,
+): ZonedDateTime {
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value,)) {
+    return plainDateToZonedDateTime(parseDate(value,), timeZone,);
+  }
+  if (/^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(?::\d{1,2})?$/.test(value,)) {
+    return parseDateTime(value.replace("T", "-",), timeZone,);
+  }
+  if (
+    /^\d{4}-\d{1,2}-\d{1,2}-(?:\d{1,2}:\d{1,2}(?::\d{1,2})?)-?[+-]\d{4}$/.test(
+      value,
+    )
+  ) {
+    return instantToZonedDateTime(parseInstant(value,), timeZone,);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value,)) {
+    return instantToZonedDateTime(parseInstant(value,), timeZone,);
+  }
+  return parseDateTime(value, timeZone,);
+}
+
+/** Normalizes canonical Temporal date values to the project zone. */
+export function toLogicalDate(
+  value: unknown,
+  timeZone: string,
+): ZonedDateTime | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof temporal.PlainDate) {
+    return plainDateToZonedDateTime(value, timeZone,);
+  }
+  // Canonical `ZonedDateTime`/`Instant` and the parser's legacy `LegacyTime` are
+  // normalized by the single query boundary adapter (temporary until 25.7);
+  // non-date operands (numbers, strings) throw and are reported as `null`.
+  try {
+    return queryDateFromLegacy(value, timeZone,);
+  } catch {
+    return null;
+  }
+}
 
 /** Leaves and branches able to evaluate themselves inside an expression. */
 interface Evaluable {
@@ -71,8 +123,11 @@ function isRichTextIntermediate(x: unknown,): x is RichTextIntermediate {
  *   than `b`.
  */
 function compareOrdered(a: Ordered, b: Ordered,): -1 | 0 | 1 {
-  if (a instanceof TjTime && b instanceof TjTime) {
-    return a.compareTo(b,);
+  if (
+    a instanceof temporal.ZonedDateTime && b instanceof temporal.ZonedDateTime
+  ) {
+    const compared = temporal.Instant.compare(a.toInstant(), b.toInstant(),);
+    return compared < 0 ? -1 : compared > 0 ? 1 : 0;
   }
   if (typeof a === "number" && typeof b === "number") {
     return a < b ? -1 : a > b ? 1 : 0;
@@ -134,7 +189,10 @@ export class LogicalOperation {
       case "!=": {
         const opnd1 = this.evalNode(this.operand1, expr,);
         const opnd2 = this.evalNode(this.operand2, expr,);
-        if (opnd1 instanceof TjTime) {
+        if (
+          opnd1 instanceof temporal.ZonedDateTime ||
+          opnd1 instanceof temporal.Instant
+        ) {
           return this.evalBinaryOperation(
             opnd1,
             this.operator,
@@ -303,7 +361,12 @@ export class LogicalOperation {
     if (typeof val === "boolean") return val;
     if (typeof val === "number") return val !== 0;
     if (typeof val === "string") return val.length > 0;
-    if (val instanceof TjTime) return true;
+    if (
+      val instanceof temporal.ZonedDateTime ||
+      val instanceof temporal.Instant
+    ) {
+      return true;
+    }
     return expr.error(`Operand ${String(val,)} can't be evaluated to boolean`,);
   }
 
@@ -342,7 +405,11 @@ export class LogicalOperation {
     if (val === null || val === undefined) return "";
     if (typeof val === "string") return val;
     if (typeof val === "number") return String(val,);
-    if (val instanceof TjTime) return val.to_s();
+    if (
+      val instanceof temporal.ZonedDateTime || val instanceof temporal.Instant
+    ) {
+      return String(val,);
+    }
     if (
       typeof val === "object" && val !== null &&
       typeof (val as { to_s?: unknown }).to_s === "function"
@@ -356,17 +423,19 @@ export class LogicalOperation {
   }
 
   /**
-   * Forces a value to a `TjTime` (11.1.3.10).
+   * Forces a value to a project-zoned `ZonedDateTime` (11.1.3.10).
    *
    * @param val Value to coerce.
    * @param expr Expression used to report errors.
    * @returns The date value of `val`.
    */
-  private coerceTime(val: unknown, expr: LogicalExpression,): TjTime {
-    if (val instanceof TjTime) return val;
+  private coerceTime(val: unknown, expr: LogicalExpression,): ZonedDateTime {
+    const timeZone = expr.query?.project?.timezone ?? "UTC";
+    const normalized = toLogicalDate(val, timeZone,);
+    if (normalized) return normalized;
     if (typeof val === "string") {
       try {
-        return TjTime.fromString(val,);
+        return parseLogicalDate(val, timeZone,);
       } catch {
         return expr.error(
           `Operand ${val} can't be converted into a date`,

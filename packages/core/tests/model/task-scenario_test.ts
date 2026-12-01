@@ -6,11 +6,14 @@ import { Task, } from "../../src/model/task.ts";
 import { TaskScenario, } from "../../src/model/task-scenario.ts";
 import { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
 import { DurationType, } from "../../src/scheduling/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { Booking, } from "../../src/scheduling/booking.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 describe("TaskScenario", () => {
   let project: Project;
@@ -62,7 +65,7 @@ describe("TaskScenario", () => {
   it("preScheduleCheck passa para tarefa simples sem esforço", () => {
     // Tarefa simples sem esforço, sem alocações, sem bookings
     // Give it an end date so it's not underspecified
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.preScheduleCheck();
     assertEquals(taskScenario.errors(), 0,);
   });
@@ -87,10 +90,10 @@ describe("TaskScenario", () => {
     // Create a real Booking for the milestone
     const resource = new Resource(project, "r1", "Resource 1", null,);
     const interval = new TimeInterval(
-      project.get("start",) as TjTime,
+      (project.get("start",) as ZonedDateTime).toInstant(),
       project.idxToDate(
-        project.dateToIdx(project.get("start",) as TjTime,) + 1,
-      ),
+        project.dateToIdx(project.start!,) + 1,
+      ).toInstant(),
     );
     const booking = new Booking(resource, task, [interval,],);
     task.setForScenario("milestone", true, 0,);
@@ -174,15 +177,15 @@ describe("TaskScenario", () => {
   });
 
   it("readyForScheduling para tarefa com start e sem esforço", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
     // Forward task with start but no duration spec and no end is not ready
     assertEquals(taskScenario.readyForScheduling(), false,);
   });
 
   // Test schedule
   it("schedule agenda tarefa sem esforço", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     // Ruby: `prepareScheduling` define o `durationType` e marca tasks
     // start-end sem alocação como agendadas (TaskScenario.rb:105-123).
     taskScenario.prepareScheduling();
@@ -191,8 +194,8 @@ describe("TaskScenario", () => {
   });
 
   it("scheduleSlot agenda slot para tarefa", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     // schedule() already completed the task, so scheduleSlot() returns false
@@ -200,8 +203,8 @@ describe("TaskScenario", () => {
   });
 
   it("prepareScheduling marca start-end sem alocação como agendada", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     // Ruby (TaskScenario.rb:121-123): sem alocação não há nada a agendar —
     // `prepareScheduling` já chama `markAsScheduled` (`scheduled` vai ao bag).
     taskScenario.prepareScheduling();
@@ -212,8 +215,8 @@ describe("TaskScenario", () => {
   });
 
   it("scheduleSlot é no-op em tarefa já agendada (guard do port)", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     assertEquals(taskScenario.a("scheduled",), true,);
     // Chamada direta (API/testes) não pode operar com `currentSlotIdx` nulo;
@@ -225,8 +228,8 @@ describe("TaskScenario", () => {
     const resource = new Resource(project, "r1", "Resource 1", null,);
     const allocation = new Allocation([resource,],);
     task.setForScenario("allocate", [allocation,], 0,);
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.bookResources();
@@ -237,8 +240,8 @@ describe("TaskScenario", () => {
     const resource = new Resource(project, "r1", "Resource 1", null,);
     const allocation = new Allocation([resource,],);
     task.setForScenario("allocate", [allocation,], 0,);
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.bookResource(resource,);
@@ -249,8 +252,8 @@ describe("TaskScenario", () => {
     const resource = new Resource(project, "r1", "Resource 1", null,);
     const allocation = new Allocation([resource,],);
     task.setForScenario("allocate", [allocation,], 0,);
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.bookResources();
@@ -262,11 +265,11 @@ describe("TaskScenario", () => {
   it("scheduleContainer agenda container com filhos", () => {
     const childTask = new Task(project, "t2", "Child Task", task,);
     // startEndTask container: no effort, has start+end
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     // Child must have start+end for scheduleContainer to compute bounds
-    childTask.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    childTask.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    childTask.setForScenario("start", D("2026-01-01",), 0,);
+    childTask.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.scheduleContainer();
@@ -284,8 +287,8 @@ describe("TaskScenario", () => {
   });
 
   it("finishScheduling finaliza agendamento", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.finishScheduling();
@@ -293,8 +296,8 @@ describe("TaskScenario", () => {
   });
 
   it("preScheduleCheck verifica após agendamento", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.preScheduleCheck();
@@ -319,8 +322,8 @@ describe("TaskScenario", () => {
   it("calcGauge calcula gauge", () => {
     task.setForScenario("effort", 3600, 0,);
     task.setForScenario("effortdone", 1800, 0,);
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.calcCompletion();
     taskScenario.calcGauge();
     assertEquals(taskScenario.gauge(), "50",);
@@ -339,7 +342,7 @@ describe("TaskScenario", () => {
     // leaf e só registra @startIdx/@endIdx quando durationType já é
     // :startEndTask (definido em prepareScheduling). Sem agendar, escreve
     // apenas o bag.
-    const startDate = TjTime.fromString("2026-01-05",);
+    const startDate = D("2026-01-05",);
     taskScenario.propagateDate(startDate, false, true,);
     assertEquals(taskScenario.a("start",), startDate,);
     // End ainda não tocado.
@@ -349,8 +352,8 @@ describe("TaskScenario", () => {
   it("propagateDateToDep propaga data para dependente", () => {
     const dependentTask = new Task(project, "t2", "Dependent Task", null,);
     task.setForScenario("effort", 3600, 0,);
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     taskScenario.schedule();
     taskScenario.propagateDateToDep();
@@ -383,8 +386,8 @@ describe("TaskScenario", () => {
   });
 
   it("prepareScheduling prepara para agendamento", () => {
-    task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+    task.setForScenario("start", D("2026-01-01",), 0,);
+    task.setForScenario("end", D("2026-01-02",), 0,);
     taskScenario.prepareScheduling();
     assertEquals(taskScenario.schedule(), true,);
   });

@@ -88,10 +88,14 @@ export function configureFromSection(
   return true;
 }
 
-/** `Date` → `YYYY-MM-DD` in the machine's local time (mirrors `localDate`). */
+/** `Date` → `YYYY-MM-DD` in UTC (the calendar day `@std/yaml` encodes). */
 function toYmd(d: Date,): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1,).padStart(2, "0",);
-  const day = String(d.getDate(),).padStart(2, "0",);
+  // `@std/yaml` parses a YAML `date` (`2026-05-18`) as a JS `Date` fixed at UTC
+  // midnight; Ruby's YAML `Date` is tz-less with the same calendar day. Reading
+  // the UTC components recovers that day regardless of the host timezone, so
+  // no host-tz access leaks into config values.
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1,).padStart(2, "0",);
+  const day = String(d.getUTCDate(),).padStart(2, "0",);
   return `${y}-${m}-${day}`;
 }

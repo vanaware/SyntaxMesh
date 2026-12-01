@@ -57,7 +57,7 @@ export class SsSenderApp extends SheetAppBase {
    * @param options Typed options produced by the CLI layer.
    */
   constructor(options: SsSenderAppOptions = {},) {
-    // Ruby: `@date = TjTime.new.nextDayOfWeek(3).to_s('%Y-%m-%d')`.
+    // Ruby: `@date = LegacyTime.new.nextDayOfWeek(3).to_s('%Y-%m-%d')`.
     super("tj3ss_sender", 3, options,);
 
     this.handler = new StatusSheetSender(this.appName,);

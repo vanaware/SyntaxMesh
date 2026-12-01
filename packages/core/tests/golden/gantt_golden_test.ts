@@ -25,7 +25,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableReport, } from "../../src/reports/table-report.ts";
 // Efeito colateral: registra as fábricas de conteúdo (TaskListRE, ...).
@@ -38,6 +37,7 @@ import {
   diffSnapshot,
   POSITION_TOLERANCE,
 } from "./gantt-extract.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 interface GoldenCase {
   file: string;
@@ -71,7 +71,6 @@ interface TsFileOutcome {
  */
 function runTsFile(gc: GoldenCase,): TsFileOutcome {
   const charts = new Map<string, ChartSnapshot>();
-  TjTime.setTimeZone(gc.tz,);
   const mh = MessageHandlerInstance.instance;
   mh.messages.length = 0;
   mh.errors = 0;
@@ -97,10 +96,10 @@ function runTsFile(gc: GoldenCase,): TsFileOutcome {
   for (const report of project.reports.toArray() as Report[]) {
     const formats = report.get("formats",) as string[] | null;
     if (!formats || formats.length === 0) continue;
-    // `header.nowLineX` é `dateToX(now)` e o `now` do relatório nasce como
-    // `TjTime.now().align(3600)` (Project.rb) — sem o pino o golden muda a
-    // cada hora. O oracle Ruby aplica o mesmo valor (`FROZEN_NOW`).
-    report.set("now", TjTime.fromString(gc.now,),);
+    // `header.nowLineX` é `dateToX(now)` e o `now` do relatório nasce do
+    // instante atual alinhado à hora — sem o pino o golden muda a cada hora.
+    // O oracle Ruby aplica o mesmo valor (`FROZEN_NOW`).
+    report.set("now", parseTjDate(gc.now, "UTC",),);
     project.reportContexts.push(new ReportContext(project, report,),);
     try {
       report.generateIntermediateFormat();

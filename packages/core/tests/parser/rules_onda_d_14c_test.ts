@@ -22,8 +22,11 @@ import { Resource, } from "../../src/model/resource.ts";
 import type { ChargeBooking, } from "../../src/model/charge-booking.ts";
 import type { MaterialBooking, } from "../../src/model/material-booking.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { parseProject, PROJECT_HEADER, } from "./parse-helper.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Pega o Project resultante (lança se o parse não produziu um). */
 function project(out: ReturnType<typeof parseProject>,): Project {
@@ -238,18 +241,33 @@ describe("Onda D3: booking charge temporal (D-c)", () => {
     // Valor cheio quando o ponto cai no período; zero fora.
     assertEquals(
       booking.amountInPeriod(
-        TjTime.fromString("2026-02-01",),
-        TjTime.fromString("2026-02-28",),
+        D("2026-02-01",),
+        D("2026-02-28",),
       ),
       48000,
     );
     assertEquals(
       booking.amountInPeriod(
-        TjTime.fromString("2026-03-01",),
-        TjTime.fromString("2026-03-31",),
+        D("2026-03-01",),
+        D("2026-03-31",),
       ),
       0,
     );
+  });
+
+  it("task: `on <data>` respeita o timezone do projeto em dia DST", () => {
+    const p = project(
+      parseProject(
+        'project prj "Test" "1.0" 2026-01-01 - 2026-12-31 {\n' +
+          'timezone "America/New_York"\n}\n' +
+          'task t1 "T" {\nbooking charge 48000 on 2026-03-08\n}\n',
+      ),
+    );
+    const booking = chargeBookingsOf(p, "t1",)[0]!;
+    const covered = booking.tail.intervals[0]!;
+    assertEquals(booking.isTemporal(), false,);
+    assertEquals(covered.start.toString(), "2026-03-08T05:00:00Z",);
+    assertEquals(covered.end.toString(), "2026-03-09T04:00:00Z",);
   });
 
   it("resource: origem aceita a cauda temporal", () => {

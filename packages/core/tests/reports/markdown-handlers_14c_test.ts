@@ -26,7 +26,6 @@ import { beforeAll, describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 // Efeito colateral: registra as fábricas de conteúdo (TaskListRE, ...).
 import "../../src/reports/mod.ts";
@@ -68,7 +67,6 @@ describe("handlers de função em markdown nos relatórios (14C.5)", () => {
 
   beforeAll(() => {
     MessageHandlerInstance.instance.reset();
-    TjTime.setTimeZone("UTC",);
     const path = new URL(
       "../fixtures/ext/14c-markdown-report.tjp",
       import.meta.url,

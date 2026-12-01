@@ -21,7 +21,7 @@ import { ScenarioData, } from "./scenario-data.ts";
 import { type PropertyLike, } from "./property-like.ts";
 import { type AttributeBase, } from "../attributes/attribute-base.ts";
 import type { Material, } from "./material.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 
 /** Scenario attributes pre-loaded for Material (ADR 016). */
 export const MATERIAL_SCENARIO_ATTRS: string[] = ["effortdone", "effortleft",];
@@ -39,9 +39,9 @@ export interface MaterialScenarioQuery {
   /** Scenario the query is evaluated in. */
   scenarioIdx?: number | undefined;
   /** Start of the reporting period, or `null` for no lower bound. */
-  start?: TjTime | null;
+  start?: ZonedDateTime | null;
   /** End of the reporting period, or `null` for no upper bound. */
-  end?: TjTime | null;
+  end?: ZonedDateTime | null;
   /** Value used when the column is sorted. */
   sortable?: unknown;
   /** Numeric value of the column. */
@@ -88,7 +88,7 @@ export class MaterialScenario extends ScenarioData {
   /** Closed period `[start, end]` of the query (`null` means no cut). */
   private period(
     query: MaterialScenarioQuery,
-  ): [TjTime | null, TjTime | null,] {
+  ): [ZonedDateTime | null, ZonedDateTime | null,] {
     return [query.start ?? null, query.end ?? null,];
   }
 

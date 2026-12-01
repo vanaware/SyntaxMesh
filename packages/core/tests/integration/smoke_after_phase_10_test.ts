@@ -22,7 +22,7 @@ import type { Project, } from "../../src/model/project.ts";
 import type { PropertyTreeNode, } from "../../src/model/property-tree-node.ts";
 import type { Task, } from "../../src/model/task.ts";
 import type { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { type ZonedDateTime, } from "../../src/time/temporal.ts";
 
 function readMWE(mwe: string, lang = "en",): string {
   const path = lang === "en"
@@ -53,7 +53,6 @@ describe("Smoke test after Phase 10 (parser → modelo → scheduler)", () => {
   // scanner de datas usa o fuso global, então fixamos aqui também.
   const prevTz = Deno.env.get("TZ",);
   Deno.env.set("TZ", "UTC",);
-  TjTime.setTimeZone("UTC",);
 
   it("parseia mwe001/tutorial.tjp (en) sem erros e monta a AST esperada", () => {
     const out = parseProject(readMWE("mwe001",),);
@@ -137,7 +136,7 @@ describe("Smoke test after Phase 10 (parser → modelo → scheduler)", () => {
     // parser. Os inícios batem com o `tj3` real no mwe001 (recurso dev é
     // full-time Mon-Fri; t2 segue o fim de t1; t3 pula o fim-de-semana).
     const dayOf = (t: Task,): string => {
-      const s = t.getForScenario("start", 0,) as TjTime | null;
+      const s = t.getForScenario("start", 0,) as ZonedDateTime | null;
       return s ? s.toString().slice(0, 10,) : "<sem start>";
     };
     assertEquals(dayOf(t1,), "2024-06-03", "t1 start igual ao tj3",);

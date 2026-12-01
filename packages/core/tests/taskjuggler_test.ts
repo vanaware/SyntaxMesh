@@ -10,7 +10,9 @@ import { TaskJuggler, } from "../src/taskjuggler.ts";
 import { Project, } from "../src/model/project.ts";
 import { createTestProject, } from "./fixtures/create-test-project.ts";
 import { fakeOpfs, } from "./helpers/fake-opfs.ts";
-import { TjTime, } from "../src/time/tj-time.ts";
+import { temporal, } from "../src/time/temporal.ts";
+
+const ZD = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 import { Task, } from "../src/model/task.ts";
 import { MessageHandlerInstance, } from "../src/message-handler.ts";
 
@@ -21,8 +23,16 @@ describe("TaskJuggler", () => {
     tj = new TaskJuggler();
   },);
 
-  it("constructor seta UTC", () => {
-    assertEquals(TjTime.getTimeZone(), "UTC",);
+  it("construtor não fixa timezone global (25.7.8)", () => {
+    // The legacy constructor called `LegacyTime.setTimeZone("UTC")`, leaking a
+    // process-global zone — the very defect that made non-UTC fixtures diverge.
+    // It now sets none: the timezone is an explicit, per-project concern that
+    // defaults to UTC and is preserved for the project's status-sheet windows.
+    const berlin = new Project("berlin", "Berlin", "1.0", false, {
+      timezone: "Europe/Berlin",
+    },);
+    assertEquals(berlin.timezone, "Europe/Berlin",);
+    assertEquals(createTestProject().timezone, "UTC",);
   });
 
   it("constructor defaults", () => {
@@ -90,8 +100,8 @@ describe("TaskJuggler", () => {
 
   it("schedule delega para project", () => {
     const project = createTestProject();
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     new Task(project, "task1", "Task 1", null,);
     tj.project = project;
     tj.warnTsDeltas = true;
@@ -100,8 +110,8 @@ describe("TaskJuggler", () => {
 
   it("generateReports delega para project", () => {
     const project = createTestProject();
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     new Task(project, "task1", "Task 1", null,);
     tj.project = project;
     assertEquals(tj.generateReports(), true,);
@@ -109,8 +119,8 @@ describe("TaskJuggler", () => {
 
   it("generateReports seta outputDir", () => {
     const project = createTestProject();
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     new Task(project, "task1", "Task 1", null,);
     tj.project = project;
     tj.generateReports("/output",);
@@ -119,8 +129,8 @@ describe("TaskJuggler", () => {
 
   it("generateReport delega", () => {
     const project = createTestProject();
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     new Task(project, "task1", "Task 1", null,);
     tj.project = project;
     // No reports: checkReports warns but generateReports iterates empty
@@ -129,8 +139,8 @@ describe("TaskJuggler", () => {
 
   it("listReports delega", () => {
     const project = createTestProject();
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     new Task(project, "task1", "Task 1", null,);
     tj.project = project;
     assertEquals(tj.listReports("report1", false,), true,);

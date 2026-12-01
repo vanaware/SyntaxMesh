@@ -6,6 +6,8 @@ import {
 import { Task, } from "./task.ts";
 import { type Resource, } from "./resource.ts";
 import { type ProjectLike, } from "./project-like.ts";
+import type { Instant, PlainDate, ZonedDateTime, } from "../time/temporal.ts";
+import { instantToZonedDateTime, temporal, } from "../time/temporal.ts";
 import { type PropertyLike, } from "./property-like.ts";
 import {
   PropertyTreeNode,
@@ -13,7 +15,6 @@ import {
 } from "./property-tree-node.ts";
 import { type AttributeBase, } from "../attributes/attribute-base.ts";
 import { Booking, } from "../scheduling/booking.ts";
-import { TjTime, } from "../time/tj-time.ts";
 import { Allocation, } from "../scheduling/allocation.ts";
 import { TaskDependency, } from "../scheduling/task-dependency.ts";
 import { ShiftAssignments, } from "../scheduling/shift-assignments.ts";
@@ -29,6 +30,10 @@ import { CostLine, resolveAccount, } from "../accounting/attribution.ts";
 import { CostEvent, createCostEvent, } from "../accounting/cost-event.ts";
 import { RichText, } from "../richtext/rich-text.ts";
 import { RTFHandlers, } from "../richtext/handlers/rtf-handlers.ts";
+import {
+  formatQueryDate,
+  queryDateSortValue,
+} from "../query/query-date-format.ts";
 
 /** Entrada de `startsuccs`/`endsuccs`/`startpreds`/`endpreds` (Ruby par). */
 export type DependencyEntry = [Task | null, boolean,];
@@ -92,9 +97,9 @@ export const TASK_SCENARIO_ATTRS: string[] = [
  */
 export interface TaskScenarioQuery {
   /** Report interval start, or `null` for an open start. */
-  readonly start: TjTime | null;
+  readonly start: ZonedDateTime | null;
   /** Report interval end, or `null` for an open end. */
-  readonly end: TjTime | null;
+  readonly end: ZonedDateTime | null;
   /** Start slot of {@link TaskScenarioQuery.start}, or `null`. */
   readonly startIdx: number | null;
   /** End slot of {@link TaskScenarioQuery.end}, or `null`. */
@@ -304,7 +309,7 @@ export class TaskScenario extends ScenarioData {
     this._doneEffort = 0.0;
 
     const project = (this.getProperty() as Task).project as ProjectLike;
-    this._nowIdx = project.dateToIdx(project.get("now",) as TjTime,);
+    this._nowIdx = project.dateToIdx(project.now,);
 
     this._startIsDetermed = null;
     this._endIsDetermed = null;
@@ -349,8 +354,8 @@ export class TaskScenario extends ScenarioData {
     // `Unknown task duration type` when `schedule()` ran without
     // `prepareScheduling`.
     if (durationType === "startEndTask") {
-      const start = this.a("start",) as TjTime | null;
-      const end = this.a("end",) as TjTime | null;
+      const start = this.scenarioDate("start",);
+      const end = this.scenarioDate("end",);
       const allocate = this.a("allocate",) as Allocation[] | null;
       if (start && end && !allocate?.length) {
         this.markAsScheduled();
@@ -379,13 +384,13 @@ export class TaskScenario extends ScenarioData {
     this.bookBookings();
 
     if (durationType === "startEndTask") {
-      const start = this.a("start",) as TjTime;
-      const end = this.a("end",) as TjTime;
+      const start = this.scenarioDate("start",)!;
+      const end = this.scenarioDate("end",)!;
       if (start) {
-        this._startIdx = project.dateToIdx(start,);
+        this._startIdx = project.dateToIdx(start.toInstant(),);
       }
       if (end) {
-        this._endIdx = project.dateToIdx(end,);
+        this._endIdx = project.dateToIdx(end.toInstant(),);
       }
     }
   }
@@ -496,7 +501,7 @@ export class TaskScenario extends ScenarioData {
    * @see docs/taskjuggler/lib/taskjuggler/TaskScenario.rb:propagateDate
    */
   propagateDate(
-    date: TjTime,
+    date: ZonedDateTime,
     atEnd: boolean,
     ignoreEffort: boolean = false,
   ): void {
@@ -515,11 +520,13 @@ export class TaskScenario extends ScenarioData {
     // Leaf tasks may set/shrink the date; containers only in
     // scheduleContainer().
     if (property.leaf?.()) {
-      const setDate = this.a(thisEnd,) as TjTime | null;
+      const setDate = this.scenarioDate(thisEnd,);
       // If a date already exists for this end, we only shrink the period.
       if (
         setDate &&
-        (atEnd ? date.compareTo(setDate,) > 0 : date.compareTo(setDate,) < 0)
+        (atEnd
+          ? this.compareScenarioDates(date, setDate,) > 0
+          : this.compareScenarioDates(date, setDate,) < 0)
       ) {
         return;
       }
@@ -529,9 +536,9 @@ export class TaskScenario extends ScenarioData {
       property.forceForScenario(thisEnd, date, scIdx,);
       if (this.durationType() === "startEndTask") {
         if (atEnd) {
-          this._endIdx = this.project().dateToIdx(date,);
+          this._endIdx = this.project().dateToIdx(date.toInstant(),);
         } else {
-          this._startIdx = this.project().dateToIdx(date,);
+          this._startIdx = this.project().dateToIdx(date.toInstant(),);
         }
       }
     }
@@ -540,7 +547,7 @@ export class TaskScenario extends ScenarioData {
       // The start and end of a milestone are identical.
       this.markAsScheduled();
       if (this.a(otherEnd,) === null) {
-        this.propagateDate(this.a(thisEnd,) as TjTime, !atEnd,);
+        this.propagateDate(this.scenarioDate(thisEnd,)!, !atEnd,);
       }
     } else if (
       !this._scheduled && this.a("start",) && this.a("end",) &&
@@ -663,25 +670,33 @@ export class TaskScenario extends ScenarioData {
   propagateInitialValues(): void {
     const project = (this.getProperty() as Task).project as ProjectLike;
     if (!this._startPropagated) {
-      const start = this.a("start",) as TjTime;
+      const start = this.scenarioDate("start",)!;
       if (start) {
         this.propagateDate(start, false, true,);
       } else if (
         this.getProperty().parent === null &&
         this.canInheritDate(false,)
       ) {
-        this.propagateDate(project.get("start",) as TjTime, false, true,);
+        this.propagateDate(
+          project.start!,
+          false,
+          true,
+        );
       }
     }
     if (!this._endPropagated) {
-      const end = this.a("end",) as TjTime;
+      const end = this.scenarioDate("end",)!;
       if (end) {
         this.propagateDate(end, true, true,);
       } else if (
         this.getProperty().parent === null &&
         this.canInheritDate(true,)
       ) {
-        this.propagateDate(project.get("end",) as TjTime, true, true,);
+        this.propagateDate(
+          project.end!,
+          true,
+          true,
+        );
       }
     }
   }
@@ -716,9 +731,9 @@ export class TaskScenario extends ScenarioData {
       return;
     }
 
-    const hasStartSpec = !!(this.a("start",) as TjTime) ||
+    const hasStartSpec = !!(this.scenarioDate("start",)!) ||
       !!(this.a("depends",) as TaskDependency[])?.length;
-    const hasEndSpec = !!(this.a("end",) as TjTime) ||
+    const hasEndSpec = !!(this.scenarioDate("end",)!) ||
       !!(this.a("precedes",) as TaskDependency[])?.length;
 
     const newMilestone =
@@ -731,8 +746,8 @@ export class TaskScenario extends ScenarioData {
       // Ruby: `@milestone = true` — mirrors it into the bag for `a("milestone")`
       // reads.
       property.forceForScenario("milestone", true, this.getScenarioIdx(),);
-      const start = this.a("start",) as TjTime;
-      const end = this.a("end",) as TjTime;
+      const start = this.scenarioDate("start",)!;
+      const end = this.scenarioDate("end",)!;
       if (start && !end) {
         // Ruby `@end = @start` — ivar assignment without the `provided` guard.
         property.forceForScenario("end", start, this.getScenarioIdx(),);
@@ -809,8 +824,10 @@ export class TaskScenario extends ScenarioData {
         }
         this._doneEffort = effort - (effortleft as number);
       }
-      firstSlotIdx = project.dateToIdx(this.a("start",) as TjTime,);
-      lastSlotIdx = project.dateToIdx(project.get("now",) as TjTime,);
+      firstSlotIdx = project.dateToIdx(
+        (this.scenarioDate("start",)!).toInstant(),
+      );
+      lastSlotIdx = project.dateToIdx(project.now,);
     }
 
     const bookings = this.findBookings();
@@ -841,8 +858,14 @@ export class TaskScenario extends ScenarioData {
         for (const interval of booking.intervals) {
           // `false` = no clamp: a booking outside the project is an error, as in
           // Ruby.
-          const startIdx = project.dateToIdx(interval.start, false,);
-          const endIdx = project.dateToIdx(interval.end, false,);
+          const startIdx = project.dateToIdx(
+            interval.start,
+            false,
+          );
+          const endIdx = project.dateToIdx(
+            interval.end,
+            false,
+          );
           for (let idx = startIdx; idx <= endIdx - 1; idx++) {
             if (resource.scenarioData(scIdx,).bookBooking(idx, booking,)) {
               // Booking was successful for this time slot.
@@ -873,13 +896,16 @@ export class TaskScenario extends ScenarioData {
     // For effort based tasks, or tasks without a start date, with bookings
     // that have not yet been marked as scheduled we set the start date to
     // the date of the first booked slot.
-    const start = this.a("start",) as TjTime | null;
+    const start = this.scenarioDate("start",);
     if (
       (start === null || (this._doneEffort > 0 && effort > 0)) &&
       !this._scheduled && firstSlotIdx !== null
     ) {
       const firstSlotDate = project.idxToDate(firstSlotIdx,);
-      if (start === null || firstSlotDate.compareTo(start,) > 0) {
+      if (
+        start === null ||
+        this.compareScenarioDates(firstSlotDate, start,) > 0
+      ) {
         task.forceForScenario("start", firstSlotDate, scIdx,);
       }
     }
@@ -897,21 +923,24 @@ export class TaskScenario extends ScenarioData {
         }
       } else if (length > 0) {
         this._doneLength = 0;
-        let date = this.a("start",) as TjTime;
-        const startIdx = project.dateToIdx(date,);
-        const endIdx = project.dateToIdx(project.get("now",) as TjTime,);
+        let date = this.scenarioDate("start",)!;
+        const startIdx = project.dateToIdx(date.toInstant(),);
+        const endIdx = project.dateToIdx(project.now,);
         for (let idx = startIdx; idx <= endIdx; idx++) {
           if (this.onShift(idx,)) this._doneLength += 1;
-          date = date.addSeconds(slotDuration,);
+          date = this.addScenarioSeconds(date, slotDuration,);
           // Continue not only until the `length` has been reached, but also
           // the tentativeEnd date. This allows us to detect overbookings.
           if (
-            this._doneLength >= length && date.compareTo(tentativeEnd,) >= 0
+            this._doneLength >= length &&
+            this.compareScenarioDates(date, tentativeEnd,) >= 0
           ) {
             const endDate = project.idxToDate(idx + 1,);
             task.forceForScenario(
               "end",
-              endDate.compareTo(tentativeEnd,) > 0 ? endDate : tentativeEnd,
+              this.compareScenarioDates(endDate, tentativeEnd,) > 0
+                ? endDate
+                : tentativeEnd,
               scIdx,
             );
             this.markAsScheduled();
@@ -920,21 +949,30 @@ export class TaskScenario extends ScenarioData {
         }
       } else if (duration > 0) {
         this._doneDuration = Math.trunc(
-          tentativeEnd.diff(this.a("start",) as TjTime,) / slotDuration,
+          this.scenarioSecondsBetween(
+            tentativeEnd,
+            this.scenarioDate("start",)!,
+          ) / slotDuration,
         );
         if (this._doneDuration >= duration) {
           task.forceForScenario("end", tentativeEnd, scIdx,);
           this.markAsScheduled();
         } else if (
           duration * slotDuration <
-            (project.get("now",) as TjTime).diff(this.a("start",) as TjTime,)
+            this.scenarioSecondsBetween(
+              instantToZonedDateTime(project.now, project.timezone,),
+              this.scenarioDate("start",)!,
+            )
         ) {
           // This handles the case where the bookings don't provide enough
           // doneDuration to reach the duration, but the now date would be
           // after the start + duration date.
           task.forceForScenario(
             "end",
-            (this.a("start",) as TjTime).addSeconds(duration * slotDuration,),
+            this.addScenarioSeconds(
+              this.scenarioDate("start",)!,
+              duration * slotDuration,
+            ),
             scIdx,
           );
           this.markAsScheduled();
@@ -945,7 +983,7 @@ export class TaskScenario extends ScenarioData {
     // If the task has bookings, we assume that the bookings describe all
     // work up to the 'now' date.
     if (this._doneEffort > 0) {
-      this._currentSlotIdx = project.dateToIdx(project.get("now",) as TjTime,);
+      this._currentSlotIdx = project.dateToIdx(project.now,);
     }
 
     // Finally, we check if the bookings caused more effort, length or
@@ -1116,8 +1154,8 @@ export class TaskScenario extends ScenarioData {
     if (this._scheduled) return true;
     if (this._isRunAway) return false;
     const forward = this.a("forward",) as boolean;
-    const start = this.a("start",) as TjTime;
-    const end = this.a("end",) as TjTime;
+    const start = this.scenarioDate("start",)!;
+    const end = this.scenarioDate("end",)!;
     if (forward) {
       return !!(start && (this._hasDurationSpec || end));
     } else {
@@ -1235,15 +1273,16 @@ export class TaskScenario extends ScenarioData {
       );
     }
 
+    const milestoneStart = this.scenarioDate("start",);
+    const milestoneEnd = this.scenarioDate("end",);
     if (
-      milestone && this.a("start",) && this.a("end",) &&
-      (this.a("start",) as TjTime).toSeconds() !==
-        (this.a("end",) as TjTime).toSeconds()
+      milestone && milestoneStart && milestoneEnd &&
+      this.compareScenarioDates(milestoneStart, milestoneEnd,) !== 0
     ) {
       this.error(
         "milestone_start_end",
-        `Start (${(this.a("start",) as TjTime).toString()}) and end (${
-          (this.a("end",) as TjTime).toString()
+        `Start (${formatQueryDate(milestoneStart,)}) and end (${
+          formatQueryDate(milestoneEnd,)
         }) dates of milestone task ${
           (this.getProperty() as Task).fullId
         } must be identical.`,
@@ -1648,8 +1687,8 @@ export class TaskScenario extends ScenarioData {
       if (charge && charge.length > 0) {
         // Add one-time and periodic charges to the amount.
         const iv = new TimeInterval(
-          this.project().idxToDate(startIdx,),
-          this.project().idxToDate(endIdx,),
+          this.project().idxToDate(startIdx,).toInstant(),
+          this.project().idxToDate(endIdx,).toInstant(),
         );
         for (const chargeItem of charge) {
           otherCost += chargeItem.turnover(iv,);
@@ -2110,13 +2149,14 @@ export class TaskScenario extends ScenarioData {
     if (this.forward()) {
       if (this.currentSlotIdx() === null) {
         const project = this.project();
-        const start = this.a("start",) as TjTime;
-        const now = project.get("now",) as TjTime;
+        const start = this.scenarioDate("start",)!;
+        const now = instantToZonedDateTime(project.now, project.timezone,);
         const projectionmode = this.a("projectionmode",) as boolean;
         const allocate = this.a("allocate",) as Allocation[];
 
         this._currentSlotIdx = project.dateToIdx(
-          projectionmode && (now.toSeconds() > start.toSeconds()) &&
+          projectionmode &&
+            this.compareScenarioDates(now, start,) > 0 &&
             allocate?.length > 0
             ? now
             : start,
@@ -2125,16 +2165,16 @@ export class TaskScenario extends ScenarioData {
     } else {
       if (this.currentSlotIdx() === null) {
         const project = this.project();
-        const end = this.a("end",) as TjTime;
-        this._currentSlotIdx = project.dateToIdx(end,) - 1;
+        const end = this.scenarioDate("end",)!;
+        this._currentSlotIdx = project.dateToIdx(end.toInstant(),) - 1;
       }
     }
 
     // Schedule all time slots from slot in the scheduling direction until
     // the task is completed or a problem has been found.
     const project = this.project();
-    const lowerLimit = project.dateToIdx(project.get("start",) as TjTime,);
-    const upperLimit = project.dateToIdx(project.get("end",) as TjTime,);
+    const lowerLimit = project.dateToIdx(project.start!,);
+    const upperLimit = project.dateToIdx(project.end!,);
     const delta = this.forward() ? 1 : -1;
 
     while (this.scheduleSlot()) {
@@ -2482,28 +2522,28 @@ export class TaskScenario extends ScenarioData {
       return;
     }
 
-    let nStart: TjTime | null = null;
-    let nEnd: TjTime | null = null;
+    let nStart: ZonedDateTime | null = null;
+    let nEnd: ZonedDateTime | null = null;
 
     for (const child of (this.getProperty() as Task).children) {
       const childSc = child.scenarioData(
         this.getScenarioIdx(),
       ) as TaskScenario;
+      const childStart = childSc.start;
+      const childEnd = childSc.end;
       if (
-        !childSc.a("scheduled",) ||
-        childSc.a("start",) === null ||
-        childSc.a("end",) === null
+        !childSc.a("scheduled",) || childStart === null || childEnd === null
       ) {
         return;
       }
 
-      const childStart = childSc.a("start",) as TjTime;
-      const childEnd = childSc.a("end",) as TjTime;
-
-      if (nStart === null || childStart < nStart) {
+      if (
+        nStart === null ||
+        this.compareScenarioDates(childStart, nStart,) < 0
+      ) {
         nStart = childStart;
       }
-      if (nEnd === null || childEnd > nEnd) {
+      if (nEnd === null || this.compareScenarioDates(childEnd, nEnd,) > 0) {
         nEnd = childEnd;
       }
     }
@@ -2517,13 +2557,19 @@ export class TaskScenario extends ScenarioData {
     let startSet = false;
     let endSet = false;
 
+    const currentStart = taskSc.start;
+    const currentEnd = taskSc.end;
     if (
-      taskSc.a("start",) === null || (taskSc.a("start",) as TjTime) > nStart
+      currentStart === null ||
+      this.compareScenarioDates(currentStart, nStart,) > 0
     ) {
       task.forceForScenario("start", nStart, this.getScenarioIdx(),);
       startSet = true;
     }
-    if (taskSc.a("end",) === null || (taskSc.a("end",) as TjTime) < nEnd) {
+    if (
+      currentEnd === null ||
+      this.compareScenarioDates(currentEnd, nEnd,) < 0
+    ) {
       task.forceForScenario("end", nEnd, this.getScenarioIdx(),);
       endSet = true;
     }
@@ -2539,21 +2585,90 @@ export class TaskScenario extends ScenarioData {
   }
 
   /**
+   * Converts a stored scenario date value into the canonical `ZonedDateTime`
+   * of the project timezone.
+   *
+   * Parser-owned legacy values are normalized structurally at this temporary
+   * boundary; scheduler arithmetic and stored runtime values stay Temporal.
+   */
+  private toScenarioZoned(value: unknown,): ZonedDateTime | null {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    const timezone = this.project().timezone;
+    if (value instanceof temporal.ZonedDateTime) {
+      return value.timeZoneId === timezone
+        ? value
+        : instantToZonedDateTime(value.toInstant(), timezone,);
+    }
+    if (value instanceof temporal.Instant) {
+      return instantToZonedDateTime(value, timezone,);
+    }
+    if (typeof value === "object" && "toInstant" in value) {
+      const instant = (value as { toInstant(): unknown }).toInstant();
+      if (instant instanceof temporal.Instant) {
+        return instantToZonedDateTime(instant, timezone,);
+      }
+    }
+    return null;
+  }
+
+  /** Reads a scenario date through the canonical Temporal boundary. */
+  private scenarioDate(name: string,): ZonedDateTime | null {
+    return this.toScenarioZoned(this.a(name,),);
+  }
+
+  /** Compares two canonical scenario dates by absolute instant. */
+  private compareScenarioDates(
+    a: ZonedDateTime,
+    b: ZonedDateTime,
+  ): number {
+    return temporal.Instant.compare(a.toInstant(), b.toInstant(),);
+  }
+
+  /** Adds exact seconds to a canonical scenario date. */
+  private addScenarioSeconds(
+    date: ZonedDateTime,
+    seconds: number,
+  ): ZonedDateTime {
+    return date.add({ seconds, },);
+  }
+
+  /** Returns exact elapsed seconds between two canonical scenario dates. */
+  private scenarioSecondsBetween(
+    later: ZonedDateTime,
+    earlier: ZonedDateTime,
+  ): number {
+    return later.toInstant().since(earlier.toInstant(),).total("seconds",);
+  }
+
+  /** First task-scenario date in the project timezone, or `null` when unset. */
+  get start(): ZonedDateTime | null {
+    return this.toScenarioZoned(this.a("start",),);
+  }
+
+  /** Last task-scenario date in the project timezone, or `null` when unset. */
+  get end(): ZonedDateTime | null {
+    return this.toScenarioZoned(this.a("end",),);
+  }
+
+  /**
    * Find the earliest possible start date for the task.
    */
-  earliestStart(): TjTime | null {
-    let startDate: TjTime | null = null;
+  earliestStart(): ZonedDateTime | null {
+    let startDate: ZonedDateTime | null = null;
     const depends = this.a("depends",) as TaskDependency[];
 
     for (const dependency of depends) {
       if (!dependency.task) {
         continue;
       }
-      const potentialStartDate = dependency.task.scenarioData(
+      const dependencyScenario = dependency.task.scenarioData(
         this.getScenarioIdx(),
-      ).a(
-        dependency.onEnd ? "end" : "start",
-      ) as TjTime;
+      ) as TaskScenario;
+      const potentialStartDate = dependency.onEnd
+        ? dependencyScenario.end
+        : dependencyScenario.start;
 
       if (potentialStartDate === null) {
         return null;
@@ -2563,36 +2678,37 @@ export class TaskScenario extends ScenarioData {
       let dateAfterLengthGap = potentialStartDate;
       let gapLength = dependency.gapLength || 0;
       const project = this.project();
-      const endDate = project.get("end",) as TjTime;
+      const endDate = project.end!;
       const granularity = project.get("scheduleGranularity",) as number;
 
       while (
-        gapLength > 0 && dateAfterLengthGap.toSeconds() < endDate.toSeconds()
+        gapLength > 0 &&
+        this.compareScenarioDates(dateAfterLengthGap, endDate,) < 0
       ) {
         if (project.isWorkingTime(project.dateToIdx(dateAfterLengthGap,),)) {
           gapLength -= 1;
         }
-        dateAfterLengthGap = TjTime.fromSeconds(
-          dateAfterLengthGap.toSeconds() + granularity,
+        dateAfterLengthGap = this.addScenarioSeconds(
+          dateAfterLengthGap,
+          granularity,
         );
       }
 
       // Determine the end date of a 'duration' gap.
       const gapDuration = dependency.gapDuration || 0;
+      const durationGapEnd = this.addScenarioSeconds(
+        potentialStartDate,
+        gapDuration,
+      );
       if (
-        dateAfterLengthGap.toSeconds() >
-          potentialStartDate.toSeconds() + gapDuration
+        this.compareScenarioDates(dateAfterLengthGap, durationGapEnd,) <= 0
       ) {
-        // dateAfterLengthGap is later
-      } else {
-        dateAfterLengthGap = TjTime.fromSeconds(
-          potentialStartDate.toSeconds() + gapDuration,
-        );
+        dateAfterLengthGap = durationGapEnd;
       }
 
       if (
         startDate === null ||
-        startDate.toSeconds() < dateAfterLengthGap.toSeconds()
+        this.compareScenarioDates(startDate, dateAfterLengthGap,) < 0
       ) {
         startDate = dateAfterLengthGap;
       }
@@ -2606,10 +2722,11 @@ export class TaskScenario extends ScenarioData {
       const parentSc = task.scenarioData(
         this.getScenarioIdx(),
       ) as TaskScenario;
-      const parentStart = parentSc.a("start",) as TjTime;
+      const parentStart = parentSc.start;
       if (
         parentStart !== null &&
-        (startDate === null || parentStart.toSeconds() > startDate.toSeconds())
+        (startDate === null ||
+          this.compareScenarioDates(parentStart, startDate,) > 0)
       ) {
         startDate = parentStart;
         break;
@@ -2621,17 +2738,20 @@ export class TaskScenario extends ScenarioData {
     const taskSc = (this.getProperty() as Task).scenarioData(
       this.getScenarioIdx(),
     ) as TaskScenario;
-    const taskEnd = taskSc.a("end",) as TjTime;
+    const taskEnd = taskSc.end;
     if (
       taskEnd !== null &&
-      (startDate === null || startDate.toSeconds() > taskEnd.toSeconds())
+      (startDate === null ||
+        this.compareScenarioDates(startDate, taskEnd,) > 0)
     ) {
       this.error(
         "impossible_start_dep",
         // Ruby appends the conflicting end date (TaskScenario.rb:1221). F21 26.5.
         `Task ${
           (this.getProperty() as Task).fullId
-        } has start date dependencies that conflict with the end date ${taskEnd.to_s()}.`,
+        } has start date dependencies that conflict with the end date ${
+          formatQueryDate(taskEnd,)
+        }.`,
       );
     }
 
@@ -2641,19 +2761,20 @@ export class TaskScenario extends ScenarioData {
   /**
    * Find the latest possible end date for the task.
    */
-  latestEnd(): TjTime | null {
-    let endDate: TjTime | null = null;
+  latestEnd(): ZonedDateTime | null {
+    let endDate: ZonedDateTime | null = null;
     const precedes = this.a("precedes",) as TaskDependency[];
 
     for (const dependency of precedes) {
       if (!dependency.task) {
         continue;
       }
-      const potentialEndDate = dependency.task.scenarioData(
+      const dependencyScenario = dependency.task.scenarioData(
         this.getScenarioIdx(),
-      ).a(
-        dependency.onEnd ? "end" : "start",
-      ) as TjTime;
+      ) as TaskScenario;
+      const potentialEndDate = dependency.onEnd
+        ? dependencyScenario.end
+        : dependencyScenario.start;
 
       if (potentialEndDate === null) {
         return null;
@@ -2663,36 +2784,37 @@ export class TaskScenario extends ScenarioData {
       let dateBeforeLengthGap = potentialEndDate;
       let gapLength = dependency.gapLength || 0;
       const project = this.project();
-      const startDate = project.get("start",) as TjTime;
+      const startDate = project.start!;
       const granularity = project.get("scheduleGranularity",) as number;
 
       while (
-        gapLength > 0 && dateBeforeLengthGap.toSeconds() > startDate.toSeconds()
+        gapLength > 0 &&
+        this.compareScenarioDates(dateBeforeLengthGap, startDate,) > 0
       ) {
         if (project.isWorkingTime(project.dateToIdx(dateBeforeLengthGap,),)) {
           gapLength -= 1;
         }
-        dateBeforeLengthGap = TjTime.fromSeconds(
-          dateBeforeLengthGap.toSeconds() - granularity,
+        dateBeforeLengthGap = this.addScenarioSeconds(
+          dateBeforeLengthGap,
+          -granularity,
         );
       }
 
       // Determine the end date of a 'duration' gap.
       const gapDuration = dependency.gapDuration || 0;
+      const durationGapEnd = this.addScenarioSeconds(
+        potentialEndDate,
+        -gapDuration,
+      );
       if (
-        dateBeforeLengthGap.toSeconds() <
-          potentialEndDate.toSeconds() - gapDuration
+        this.compareScenarioDates(dateBeforeLengthGap, durationGapEnd,) >= 0
       ) {
-        // dateBeforeLengthGap is earlier
-      } else {
-        dateBeforeLengthGap = TjTime.fromSeconds(
-          potentialEndDate.toSeconds() - gapDuration,
-        );
+        dateBeforeLengthGap = durationGapEnd;
       }
 
       if (
         endDate === null ||
-        endDate.toSeconds() > dateBeforeLengthGap.toSeconds()
+        this.compareScenarioDates(endDate, dateBeforeLengthGap,) > 0
       ) {
         endDate = dateBeforeLengthGap;
       }
@@ -2706,10 +2828,11 @@ export class TaskScenario extends ScenarioData {
       const parentSc = task.scenarioData(
         this.getScenarioIdx(),
       ) as TaskScenario;
-      const parentEnd = parentSc.a("end",) as TjTime;
+      const parentEnd = parentSc.end;
       if (
         parentEnd !== null &&
-        (endDate === null || parentEnd.toSeconds() < endDate.toSeconds())
+        (endDate === null ||
+          this.compareScenarioDates(parentEnd, endDate,) < 0)
       ) {
         endDate = parentEnd;
         break;
@@ -2721,17 +2844,20 @@ export class TaskScenario extends ScenarioData {
     const taskSc = (this.getProperty() as Task).scenarioData(
       this.getScenarioIdx(),
     ) as TaskScenario;
-    const taskStart = taskSc.a("start",) as TjTime;
+    const taskStart = taskSc.start;
     if (
       taskStart !== null &&
-      (endDate === null || endDate.toSeconds() < taskStart.toSeconds())
+      (endDate === null ||
+        this.compareScenarioDates(endDate, taskStart,) < 0)
     ) {
       this.error(
         "impossible_end_dep",
         // Ruby appends the conflicting start date (TaskScenario.rb:1278). F21 26.5.
         `Task ${
           (this.getProperty() as Task).fullId
-        } has end date dependencies that conflict with the start date ${taskStart.to_s()}.`,
+        } has end date dependencies that conflict with the start date ${
+          formatQueryDate(taskStart,)
+        }.`,
       );
     }
 
@@ -2893,46 +3019,55 @@ export class TaskScenario extends ScenarioData {
     }
 
     // Check if the start time is ok
-    const start = this.a("start",) as TjTime | null;
+    const start = this.scenarioDate("start",);
     if (!start) {
       this.error(
         "task_start_undef",
         `Task ${property.fullId} has undefined start time`,
       );
     }
-    const projectStart = this.project().get("start",) as TjTime | null;
-    const projectEnd = this.project().get("end",) as TjTime | null;
+    const project = this.project();
+    const projectStart = project.start;
+    const projectEnd = project.end;
     if (start && projectStart && projectEnd) {
       if (
-        start.toSeconds() < projectStart.toSeconds() ||
-        start.toSeconds() > projectEnd.toSeconds()
+        this.compareScenarioDates(start, projectStart,) < 0 ||
+        this.compareScenarioDates(start, projectEnd,) > 0
       ) {
         this.error(
           "task_start_range",
-          `The start time (${start}) of task ${property.fullId} ` +
-            `is outside the project interval (${projectStart} - ${projectEnd})`,
+          `The start time (${
+            formatQueryDate(start,)
+          }) of task ${property.fullId} ` +
+            `is outside the project interval (${
+              formatQueryDate(projectStart,)
+            } - ${formatQueryDate(projectEnd,)})`,
         );
       }
-      const minstart = this.a("minstart",) as TjTime | null;
-      if (minstart && start.toSeconds() < minstart.toSeconds()) {
+      const minstart = this.scenarioDate("minstart",);
+      if (minstart && this.compareScenarioDates(start, minstart,) < 0) {
         this.warning(
           "minstart",
-          `The start time (${start}) of task ${property.fullId} ` +
-            `is too early. Must be after ${minstart}.`,
+          `The start time (${
+            formatQueryDate(start,)
+          }) of task ${property.fullId} ` +
+            `is too early. Must be after ${formatQueryDate(minstart,)}.`,
         );
       }
-      const maxstart = this.a("maxstart",) as TjTime | null;
-      if (maxstart && start.toSeconds() > maxstart.toSeconds()) {
+      const maxstart = this.scenarioDate("maxstart",);
+      if (maxstart && this.compareScenarioDates(start, maxstart,) > 0) {
         this.warning(
           "maxstart",
-          `The start time (${start}) of task ${property.fullId} ` +
-            `is too late. Must be before ${maxstart}.`,
+          `The start time (${
+            formatQueryDate(start,)
+          }) of task ${property.fullId} ` +
+            `is too late. Must be before ${formatQueryDate(maxstart,)}.`,
         );
       }
     }
 
     // Check if the end time is ok
-    const end = this.a("end",) as TjTime | null;
+    const end = this.scenarioDate("end",);
     if (!end) {
       this.error(
         "task_end_undef",
@@ -2941,65 +3076,78 @@ export class TaskScenario extends ScenarioData {
     }
     if (end && projectStart && projectEnd) {
       if (
-        end.toSeconds() < projectStart.toSeconds() ||
-        end.toSeconds() > projectEnd.toSeconds()
+        this.compareScenarioDates(end, projectStart,) < 0 ||
+        this.compareScenarioDates(end, projectEnd,) > 0
       ) {
         this.error(
           "task_end_range",
-          `The end time (${end}) of task ${property.fullId} ` +
-            `is outside the project interval (${projectStart} - ${projectEnd})`,
+          `The end time (${
+            formatQueryDate(end,)
+          }) of task ${property.fullId} ` +
+            `is outside the project interval (${
+              formatQueryDate(projectStart,)
+            } - ${formatQueryDate(projectEnd,)})`,
         );
       }
-      const minend = this.a("minend",) as TjTime | null;
-      if (minend && end.toSeconds() < minend.toSeconds()) {
+      const minend = this.scenarioDate("minend",);
+      if (minend && this.compareScenarioDates(end, minend,) < 0) {
         this.warning(
           "minend",
-          `The end time (${end}) of task ${property.fullId} ` +
-            `is too early. Must be after ${minend}.`,
+          `The end time (${
+            formatQueryDate(end,)
+          }) of task ${property.fullId} ` +
+            `is too early. Must be after ${formatQueryDate(minend,)}.`,
         );
       }
-      const maxend = this.a("maxend",) as TjTime | null;
-      if (maxend && end.toSeconds() > maxend.toSeconds()) {
+      const maxend = this.scenarioDate("maxend",);
+      if (maxend && this.compareScenarioDates(end, maxend,) > 0) {
         this.warning(
           "maxend",
-          `The end time (${end}) of task ${property.fullId} ` +
-            `is too late. Must be before ${maxend}.`,
+          `The end time (${
+            formatQueryDate(end,)
+          }) of task ${property.fullId} ` +
+            `is too late. Must be before ${formatQueryDate(maxend,)}.`,
         );
       }
     }
 
     // Make sure the start is before the end
-    if (start && end && start.toSeconds() > end.toSeconds()) {
+    if (start && end && this.compareScenarioDates(start, end,) > 0) {
       this.error(
         "start_after_end",
-        `The start time (${start}) of task ${property.fullId} ` +
-          `is after the end time (${end}).`,
+        `The start time (${
+          formatQueryDate(start,)
+        }) of task ${property.fullId} ` +
+          `is after the end time (${formatQueryDate(end,)}).`,
       );
     }
 
     // Check that tasks fits into parent task.
     const parent = property.parent as Task | null;
     if (parent) {
-      const parentStart = parent.scenarioData(this.getScenarioIdx(),).a(
-        "start",
-      ) as TjTime | null;
-      const parentEnd = parent.scenarioData(this.getScenarioIdx(),).a("end",) as
-        | TjTime
-        | null;
+      const parentScenario = parent.scenarioData(
+        this.getScenarioIdx(),
+      ) as TaskScenario;
+      const parentStart = parentScenario.start;
+      const parentEnd = parentScenario.end;
       if (parentStart && parentEnd) {
-        if (start && start.toSeconds() < parentStart.toSeconds()) {
+        if (start && this.compareScenarioDates(start, parentStart,) < 0) {
           this.error(
             "task_start_in_parent",
-            `The start date (${start}) of task ${property.fullId} ` +
-              `is before the start date (${parentStart}) ` +
+            `The start date (${
+              formatQueryDate(start,)
+            }) of task ${property.fullId} ` +
+              `is before the start date (${formatQueryDate(parentStart,)}) ` +
               `of the enclosing task.`,
           );
         }
-        if (end && end.toSeconds() > parentEnd.toSeconds()) {
+        if (end && this.compareScenarioDates(end, parentEnd,) > 0) {
           this.error(
             "task_end_in_parent",
-            `The end date (${end}) of task ${property.fullId} ` +
-              `is after the end date (${parentEnd}) ` +
+            `The end date (${
+              formatQueryDate(end,)
+            }) of task ${property.fullId} ` +
+              `is after the end date (${formatQueryDate(parentEnd,)}) ` +
               `of the enclosing task.`,
           );
         }
@@ -3011,38 +3159,37 @@ export class TaskScenario extends ScenarioData {
     for (const dependency of depends) {
       const task = dependency.task;
       if (!task) continue;
+      const dependencyScenario = task.scenarioData(
+        this.getScenarioIdx(),
+      ) as TaskScenario;
       const limit = dependency.onEnd
-        ? task.scenarioData(this.getScenarioIdx(),).a("end",) as TjTime | null
-        : task.scenarioData(this.getScenarioIdx(),).a("start",) as
-          | TjTime
-          | null;
-      if (!limit) continue;
-      if (start && limit) {
-        const limitSeconds = limit.toSeconds();
-        const startSeconds = start.toSeconds();
-        const gapDuration = dependency.gapDuration;
-        const gapLength = dependency.gapLength;
-        if (
-          startSeconds < limitSeconds ||
-          (gapDuration > 0 && limitSeconds + gapDuration > startSeconds) ||
-          (gapLength > 0 &&
-            this.project().slotsToDays(startSeconds - limitSeconds,) <
-              gapLength)
-        ) {
-          this.error(
-            "task_pred_before",
-            `Task ${property.fullId} (${start}) must start ` +
-              (gapDuration > 0
-                ? `${gapDuration / (60 * 60 * 24)} days `
-                : gapLength > 0
-                ? `${this.project().slotsToDays(gapLength,)} working days `
-                : "") +
-              `after ${
-                dependency.onEnd ? "end" : "start"
-              } (${limit}) of task ` +
-              `${task.fullId}. This condition could not be met.`,
-          );
-        }
+        ? dependencyScenario.end
+        : dependencyScenario.start;
+      if (!limit || !start) continue;
+      const gapDuration = dependency.gapDuration;
+      const gapLength = dependency.gapLength;
+      const gapDurationEnd = this.addScenarioSeconds(limit, gapDuration,);
+      const gapLengthSeconds = this.scenarioSecondsBetween(start, limit,);
+      if (
+        this.compareScenarioDates(start, limit,) < 0 ||
+        (gapDuration > 0 &&
+          this.compareScenarioDates(gapDurationEnd, start,) > 0) ||
+        (gapLength > 0 &&
+          this.project().slotsToDays(gapLengthSeconds,) < gapLength)
+      ) {
+        this.error(
+          "task_pred_before",
+          `Task ${property.fullId} (${formatQueryDate(start,)}) must start ` +
+            (gapDuration > 0
+              ? `${gapDuration / (60 * 60 * 24)} days `
+              : gapLength > 0
+              ? `${this.project().slotsToDays(gapLength,)} working days `
+              : "") +
+            `after ${dependency.onEnd ? "end" : "start"} (${
+              formatQueryDate(limit,)
+            }) of task ` +
+            `${task.fullId}. This condition could not be met.`,
+        );
       }
     }
 
@@ -3051,47 +3198,48 @@ export class TaskScenario extends ScenarioData {
     for (const dependency of precedes) {
       const task = dependency.task;
       if (!task) continue;
+      const dependencyScenario = task.scenarioData(
+        this.getScenarioIdx(),
+      ) as TaskScenario;
       const limit = dependency.onEnd
-        ? task.scenarioData(this.getScenarioIdx(),).a("end",) as TjTime | null
-        : task.scenarioData(this.getScenarioIdx(),).a("start",) as
-          | TjTime
-          | null;
-      if (!limit) continue;
-      if (end && limit) {
-        const limitSeconds = limit.toSeconds();
-        const endSeconds = end.toSeconds();
-        const gapDuration = dependency.gapDuration;
-        const gapLength = dependency.gapLength;
-        if (
-          limitSeconds < endSeconds ||
-          (gapDuration > 0 && limitSeconds - gapDuration < endSeconds) ||
-          (gapLength > 0 &&
-            this.project().slotsToDays(limitSeconds - endSeconds,) < gapLength)
-        ) {
-          this.error(
-            "task_succ_after",
-            `Task ${property.fullId} (${end}) must end ` +
-              (gapDuration > 0
-                ? `${gapDuration / (60 * 60 * 24)} days `
-                : gapLength > 0
-                ? `${this.project().slotsToDays(gapLength,)} working days `
-                : "") +
-              `before ${
-                dependency.onEnd ? "end" : "start"
-              } (${limit}) of task ` +
-              `${task.fullId}. This condition could not be met.`,
-          );
-        }
+        ? dependencyScenario.end
+        : dependencyScenario.start;
+      if (!limit || !end) continue;
+      const gapDuration = dependency.gapDuration;
+      const gapLength = dependency.gapLength;
+      const gapDurationEnd = this.addScenarioSeconds(limit, -gapDuration,);
+      const gapLengthSeconds = this.scenarioSecondsBetween(limit, end,);
+      if (
+        this.compareScenarioDates(limit, end,) < 0 ||
+        (gapDuration > 0 &&
+          this.compareScenarioDates(gapDurationEnd, end,) < 0) ||
+        (gapLength > 0 &&
+          this.project().slotsToDays(gapLengthSeconds,) < gapLength)
+      ) {
+        this.error(
+          "task_succ_after",
+          `Task ${property.fullId} (${formatQueryDate(end,)}) must end ` +
+            (gapDuration > 0
+              ? `${gapDuration / (60 * 60 * 24)} days `
+              : gapLength > 0
+              ? `${this.project().slotsToDays(gapLength,)} working days `
+              : "") +
+            `before ${dependency.onEnd ? "end" : "start"} (${
+              formatQueryDate(limit,)
+            }) of task ` +
+            `${task.fullId}. This condition could not be met.`,
+        );
       }
     }
 
-    if (this.a("milestone",)) {
-      if (start && end && start.toSeconds() !== end.toSeconds()) {
-        this.error(
-          "milestone_times_equal",
-          `Milestone ${property.fullId} must have identical start and end date.`,
-        );
-      }
+    if (
+      this.a("milestone",) && start && end &&
+      this.compareScenarioDates(start, end,) !== 0
+    ) {
+      this.error(
+        "milestone_times_equal",
+        `Milestone ${property.fullId} must have identical start and end date.`,
+      );
     }
 
     if (
@@ -3251,18 +3399,16 @@ export class TaskScenario extends ScenarioData {
         continue;
       }
 
-      const own = this.a(dependency.onEnd ? "end" : "start",) as
-        | TjTime
-        | null;
+      const own = dependency.onEnd ? this.end : this.start;
       if (own === null) continue;
-      const other = dependentScenarioData.a(
-        dependency.onEnd ? "start" : "end",
-      ) as TjTime | null;
+      const other = dependency.onEnd
+        ? dependentScenarioData.start
+        : dependentScenarioData.end;
       if (other === null) continue;
 
       const changed = dependency.onEnd
-        ? other.toSeconds() < own.toSeconds()
-        : other.toSeconds() > own.toSeconds();
+        ? this.compareScenarioDates(other, own,) < 0
+        : this.compareScenarioDates(other, own,) > 0;
 
       if (changed) {
         dependent.scenarioData(this.getScenarioIdx(),).finishScheduling();
@@ -3378,8 +3524,8 @@ export class TaskScenario extends ScenarioData {
     let il = new IntervalList<TimeInterval>();
     il.push(
       new TimeInterval(
-        project.get("start",) as TjTime,
-        project.get("end",) as TjTime,
+        project.start!.toInstant(),
+        project.end!.toInstant(),
       ),
     );
 
@@ -3424,8 +3570,8 @@ export class TaskScenario extends ScenarioData {
     const scIdx = this.getScenarioIdx();
     const iv = interval ??
       new TimeInterval(
-        this.a("start",) as TjTime,
-        this.a("end",) as TjTime,
+        (this.scenarioDate("start",)!).toInstant(),
+        (this.scenarioDate("end",)!).toInstant(),
       );
     const task = this.getProperty() as Task;
     const list: Resource[] = [];
@@ -3450,13 +3596,19 @@ export class TaskScenario extends ScenarioData {
 
   /** Project with the helpers beyond `ProjectLike` (dateToIdx force, load). */
   private projExt(): {
-    dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
+    dateToIdx(
+      date: Instant | ZonedDateTime | PlainDate,
+      forceIntoProject?: boolean,
+    ): number;
     convertToDailyLoad(seconds: number,): number;
     get(name: string,): unknown;
     accounts: { get(id: string,): unknown };
   } {
     return this.project() as unknown as {
-      dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
+      dateToIdx(
+        date: Instant | ZonedDateTime | PlainDate,
+        forceIntoProject?: boolean,
+      ): number;
       convertToDailyLoad(seconds: number,): number;
       get(name: string,): unknown;
       accounts: { get(id: string,): unknown };
@@ -3512,8 +3664,8 @@ export class TaskScenario extends ScenarioData {
     const tf = (this.project().get("timeFormat",) as string | null) ??
       query.timeFormat ?? undefined;
     for (const task of taskList) {
-      const start = task.scenarioData(scIdx,).a("start",) as TjTime | null;
-      const date = start ? start.to_s(tf,) : "";
+      const start = (task.scenarioData(scIdx,) as TaskScenario).start;
+      const date = start ? formatQueryDate(start, tf,) : "";
       const rendered = this.renderListItem(query, task, (q,) => {
         q.setCustomData("date", { string: date, },);
       },);
@@ -3525,10 +3677,13 @@ export class TaskScenario extends ScenarioData {
   }
 
   /** Limite de data ou sentinela -1 (port `queryDateLimit`, Ruby l.2762). */
-  private queryDateLimit(query: TaskScenarioQuery, date: TjTime | null,): void {
+  private queryDateLimit(
+    query: TaskScenarioQuery,
+    date: ZonedDateTime | null,
+  ): void {
     if (date) {
-      query.sortable = query.numerical = date;
-      query.string = date.to_s(query.timeFormat ?? undefined,);
+      query.sortable = query.numerical = queryDateSortValue(date,);
+      query.string = formatQueryDate(date, query.timeFormat ?? undefined,);
     } else {
       query.sortable = query.numerical = -1;
       query.string = "";
@@ -3537,11 +3692,11 @@ export class TaskScenario extends ScenarioData {
 
   /** Overlaps the query window? (common prefix of active/closed/open). */
   private overlapsQuery(query: TaskScenarioQuery,): boolean {
-    const start = this.a("start",) as TjTime | null;
-    const end = this.a("end",) as TjTime | null;
+    const start = this.scenarioDate("start",);
+    const end = this.scenarioDate("end",);
     if (!start || !end || !query.start || !query.end) return false;
-    return new TimeInterval(start, end,).overlaps(
-      new TimeInterval(query.start, query.end,),
+    return new TimeInterval(start.toInstant(), end.toInstant(),).overlaps(
+      new TimeInterval(query.start.toInstant(), query.end.toInstant(),),
     );
   }
 
@@ -3550,11 +3705,14 @@ export class TaskScenario extends ScenarioData {
     if (!this.overlapsQuery(query,)) return 0;
     const task = this.getProperty() as Task;
     if (task.leaf()) {
-      const now = this.project().get("now",) as TjTime;
-      const start = this.a("start",) as TjTime;
-      const end = this.a("end",) as TjTime;
-      return start.toSeconds() <= now.toSeconds() &&
-          now.toSeconds() < end.toSeconds()
+      const now = instantToZonedDateTime(
+        this.project().now,
+        this.project().timezone,
+      );
+      const start = this.scenarioDate("start",)!;
+      const end = this.scenarioDate("end",)!;
+      return this.compareScenarioDates(start, now,) <= 0 &&
+          this.compareScenarioDates(now, end,) < 0
         ? 1
         : 0;
     }
@@ -3572,9 +3730,12 @@ export class TaskScenario extends ScenarioData {
     if (!this.overlapsQuery(query,)) return 0;
     const task = this.getProperty() as Task;
     if (task.leaf()) {
-      const now = this.project().get("now",) as TjTime;
-      const end = this.a("end",) as TjTime;
-      return end.toSeconds() <= now.toSeconds() ? 1 : 0;
+      const now = instantToZonedDateTime(
+        this.project().now,
+        this.project().timezone,
+      );
+      const end = this.scenarioDate("end",)!;
+      return this.compareScenarioDates(end, now,) <= 0 ? 1 : 0;
     }
     let cnt = 0;
     for (const kid of task.kids()) {
@@ -3590,9 +3751,12 @@ export class TaskScenario extends ScenarioData {
     if (!this.overlapsQuery(query,)) return 0;
     const task = this.getProperty() as Task;
     if (task.leaf()) {
-      const now = this.project().get("now",) as TjTime;
-      const end = this.a("end",) as TjTime;
-      return end.toSeconds() > now.toSeconds() ? 1 : 0;
+      const now = instantToZonedDateTime(
+        this.project().now,
+        this.project().timezone,
+      );
+      const end = this.scenarioDate("end",)!;
+      return this.compareScenarioDates(end, now,) > 0 ? 1 : 0;
     }
     let cnt = 0;
     for (const kid of task.kids()) {
@@ -3703,9 +3867,13 @@ export class TaskScenario extends ScenarioData {
   private sortTaskList(list: Task[],): void {
     const scIdx = this.getScenarioIdx();
     list.sort((a, b,) => {
-      const sa = a.scenarioData(scIdx,).a("start",) as TjTime | null;
-      const sb = b.scenarioData(scIdx,).a("start",) as TjTime | null;
-      const c = (sa ? sa.toSeconds() : 0) - (sb ? sb.toSeconds() : 0);
+      const sa = (a.scenarioData(scIdx,) as TaskScenario).start;
+      const sb = (b.scenarioData(scIdx,) as TaskScenario).start;
+      const c = sa === null
+        ? (sb === null ? 0 : -1)
+        : sb === null
+        ? 1
+        : temporal.Instant.compare(sa.toInstant(), sb.toInstant(),);
       if (c !== 0) return c;
       return b.sequenceNo - a.sequenceNo;
     },);
@@ -3783,10 +3951,10 @@ export class TaskScenario extends ScenarioData {
 
   /** `duration` column: `end - start` in days, scaled for display. */
   query_duration(query: TaskScenarioQuery,): void {
-    const start = this.a("start",) as TjTime | null;
-    const end = this.a("end",) as TjTime | null;
+    const start = this.scenarioDate("start",);
+    const end = this.scenarioDate("end",);
     const duration = start && end
-      ? (end.toSeconds() - start.toSeconds()) / (60 * 60 * 24)
+      ? this.scenarioSecondsBetween(end, start,) / (60 * 60 * 24)
       : 0;
     query.sortable = query.numerical = duration;
     query.string = query.scaleDuration(duration,);
@@ -3808,8 +3976,8 @@ export class TaskScenario extends ScenarioData {
     } else {
       const p = this.projExt();
       effort = this.effWorkInPeriod(
-        p.dateToIdx(this.project().get("start",) as TjTime, false,),
-        p.dateToIdx(this.project().get("now",) as TjTime,),
+        p.dateToIdx(this.project().start!, false,),
+        p.dateToIdx(this.project().now,),
         query.scopeProperty as Resource | null,
       );
     }
@@ -3821,8 +3989,8 @@ export class TaskScenario extends ScenarioData {
   query_effortleft(query: TaskScenarioQuery,): void {
     const p = this.projExt();
     const effort = this.effWorkInPeriod(
-      p.dateToIdx(this.project().get("now",) as TjTime,),
-      p.dateToIdx(this.project().get("end",) as TjTime, false,),
+      p.dateToIdx(this.project().now,),
+      p.dateToIdx(this.project().end!, false,),
       query.scopeProperty as Resource | null,
     );
     query.sortable = query.numerical = effort;
@@ -3847,22 +4015,30 @@ export class TaskScenario extends ScenarioData {
     const list: string[] = [];
     for (const [task, onEnd,] of this.startsuccs()) {
       if (!task) continue;
-      const d = task.getForScenario(onEnd ? "end" : "start", scIdx,) as
-        | TjTime
-        | null;
+      const scenario = task.scenarioData(scIdx,) as TaskScenario;
+      const d = onEnd ? scenario.end : scenario.start;
       const dep = onEnd ? "[->]" : "[->[";
       list.push(
-        this.generateDepencyListItem(query, task, dep, d ? d.to_s(tf,) : "",),
+        this.generateDepencyListItem(
+          query,
+          task,
+          dep,
+          d ? formatQueryDate(d, tf,) : "",
+        ),
       );
     }
     for (const [task, onEnd,] of this.endsuccs()) {
       if (!task) continue;
-      const d = task.getForScenario(onEnd ? "end" : "start", scIdx,) as
-        | TjTime
-        | null;
+      const scenario = task.scenarioData(scIdx,) as TaskScenario;
+      const d = onEnd ? scenario.end : scenario.start;
       const dep = onEnd ? "]->]" : "]->[";
       list.push(
-        this.generateDepencyListItem(query, task, dep, d ? d.to_s(tf,) : "",),
+        this.generateDepencyListItem(
+          query,
+          task,
+          dep,
+          d ? formatQueryDate(d, tf,) : "",
+        ),
       );
     }
     query.assignList(list,);
@@ -3879,7 +4055,7 @@ export class TaskScenario extends ScenarioData {
     let headcount = 0;
     const scIdx = this.getScenarioIdx();
     const iv = query.start && query.end
-      ? new TimeInterval(query.start, query.end,)
+      ? new TimeInterval(query.start.toInstant(), query.end.toInstant(),)
       : null;
     for (const res of this.taskAssignedResources(iv,)) {
       const eff = (res.getForScenario("efficiency", scIdx,) as number | null) ??
@@ -3904,22 +4080,22 @@ export class TaskScenario extends ScenarioData {
 
   /** `maxend` column: latest allowed end, or the empty marker. */
   query_maxend(query: TaskScenarioQuery,): void {
-    this.queryDateLimit(query, this.a("maxend",) as TjTime | null,);
+    this.queryDateLimit(query, this.scenarioDate("maxend",),);
   }
 
   /** `maxstart` column: latest allowed start, or the empty marker. */
   query_maxstart(query: TaskScenarioQuery,): void {
-    this.queryDateLimit(query, this.a("maxstart",) as TjTime | null,);
+    this.queryDateLimit(query, this.scenarioDate("maxstart",),);
   }
 
   /** `minend` column: earliest allowed end, or the empty marker. */
   query_minend(query: TaskScenarioQuery,): void {
-    this.queryDateLimit(query, this.a("minend",) as TjTime | null,);
+    this.queryDateLimit(query, this.scenarioDate("minend",),);
   }
 
   /** `minstart` column: earliest allowed start, or the empty marker. */
   query_minstart(query: TaskScenarioQuery,): void {
-    this.queryDateLimit(query, this.a("minstart",) as TjTime | null,);
+    this.queryDateLimit(query, this.scenarioDate("minstart",),);
   }
 
   /** `opentasks` column: number of open tasks under this one. */
@@ -3936,22 +4112,30 @@ export class TaskScenario extends ScenarioData {
     const list: string[] = [];
     for (const [task, onEnd,] of this.startpreds()) {
       if (!task) continue;
-      const d = task.getForScenario(onEnd ? "end" : "start", scIdx,) as
-        | TjTime
-        | null;
+      const scenario = task.scenarioData(scIdx,) as TaskScenario;
+      const d = onEnd ? scenario.end : scenario.start;
       const dep = onEnd ? "]->[" : "[->[";
       list.push(
-        this.generateDepencyListItem(query, task, dep, d ? d.to_s(tf,) : "",),
+        this.generateDepencyListItem(
+          query,
+          task,
+          dep,
+          d ? formatQueryDate(d, tf,) : "",
+        ),
       );
     }
     for (const [task, onEnd,] of this.endpreds()) {
       if (!task) continue;
-      const d = task.getForScenario(onEnd ? "end" : "start", scIdx,) as
-        | TjTime
-        | null;
+      const scenario = task.scenarioData(scIdx,) as TaskScenario;
+      const d = onEnd ? scenario.end : scenario.start;
       const dep = onEnd ? "]->]" : "[->]";
       list.push(
-        this.generateDepencyListItem(query, task, dep, d ? d.to_s(tf,) : "",),
+        this.generateDepencyListItem(
+          query,
+          task,
+          dep,
+          d ? formatQueryDate(d, tf,) : "",
+        ),
       );
     }
     query.assignList(list,);
@@ -3962,7 +4146,7 @@ export class TaskScenario extends ScenarioData {
     const scIdx = this.getScenarioIdx();
     const task = this.getProperty() as Task;
     const iv = query.start && query.end
-      ? new TimeInterval(query.start, query.end,)
+      ? new TimeInterval(query.start.toInstant(), query.end.toInstant(),)
       : null;
     const list: string[] = [];
     for (const resource of this.taskAssignedResources(iv,)) {

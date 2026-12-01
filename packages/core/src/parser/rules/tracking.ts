@@ -21,6 +21,11 @@ import { Task, } from "../../model/task.ts";
 import type { Resource, } from "../../model/resource.ts";
 import { TimeSheet, TimeSheetRecord, } from "../../timesheet/mod.ts";
 import type { Percent, } from "../../time/percent.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import type { TimeInterval, } from "../../time/time-interval.ts";
 import type { PropertyTreeNode, } from "../../model/property-tree-node.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
@@ -175,8 +180,11 @@ export function registerTrackingRules(p: ProjectFileParser,): void {
         const iv = this.val[2] as TimeInterval;
         this.sheetAuthor = this.val[1];
         this.sheetModerator = this.val[1];
-        this.sheetStart = iv.start;
-        this.sheetEnd = iv.end;
+        this.sheetStart = instantToZonedDateTime(
+          iv.start,
+          this.project!.timezone,
+        );
+        this.sheetEnd = instantToZonedDateTime(iv.end, this.project!.timezone,);
         // Re-submission of the same sheet: drop the old entries of the same
         // author for the same period (Ruby l.5706-5710).
         const moderator = this.sheetModerator;
@@ -367,7 +375,8 @@ export function registerTrackingRules(p: ProjectFileParser,): void {
         const record = this.timeSheetRecord as TimeSheetRecord;
         const iv = (this.timeSheet as TimeSheet).interval;
         if (
-          (this.val[1] as { compareTo(o: unknown,): number }).compareTo(
+          temporal.Instant.compare(
+            (this.val[1] as ZonedDateTime).toInstant(),
             iv.start,
           ) < 0
         ) {
@@ -378,7 +387,7 @@ export function registerTrackingRules(p: ProjectFileParser,): void {
             this.sourceFileInfo[1] ?? null,
           );
         }
-        record.expectedEnd = this.val[1] as never;
+        record.expectedEnd = this.val[1] as ZonedDateTime;
         return null;
       },
     );
@@ -465,7 +474,7 @@ export function registerTrackingRules(p: ProjectFileParser,): void {
         const ts = this.timeSheet as TimeSheet;
         const entry = new JournalEntry(
           this.project!.journal,
-          ts.interval.end,
+          instantToZonedDateTime(ts.interval.end, this.project!.timezone,),
           headline,
           (this.property ?? ts.resource) as PropertyTreeNode,
           this.sourceFileInfo[0] ?? null,

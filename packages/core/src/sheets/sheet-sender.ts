@@ -28,6 +28,8 @@ import { CSVFile, } from "../reports/csv-file.ts";
 // Side effect: registers the report content factories
 // (`resourcereport`, `timesheetreport`, `statussheetreport`, ...) used below.
 import "../reports/mod.ts";
+import type { Instant, } from "../time/temporal.ts";
+import { isoDate, } from "./email-message.ts";
 import {
   SheetHandlerBase,
   type SheetResourceInfo,
@@ -44,7 +46,14 @@ function errorText(error: unknown,): string {
   return error instanceof Error ? error.message : String(error,);
 }
 
-/** `YYYY-MM-DD` in **local** time (Ruby `Time#strftime('%Y-%m-%d')`). */
+/**
+ * `YYYY-MM-DD` for an explicit `Date` value (Ruby `Time#strftime('%Y-%m-%d')`).
+ *
+ * Retained only for `Date`-typed inputs — a config YAML `date:` field parsed as
+ * a JS `Date` (local midnight), where reading local parts recovers the intended
+ * calendar date. The clock-driven period date uses the canonical `isoDate`
+ * (UTC) instead, so it no longer depends on the host timezone (Phase 25).
+ */
 export function localDate(date: Date,): string {
   const year = String(date.getFullYear(),).padStart(4, "0",);
   const month = String(date.getMonth() + 1,).padStart(2, "0",);
@@ -121,7 +130,7 @@ export class SheetSender extends SheetHandlerBase {
   intervalDuration: string = "1w";
 
   /** Construction instant — used to detect old templates. */
-  protected timeStamp: Date;
+  protected timeStamp: Instant;
 
   /**
    * Project already parsed/scheduled. In Ruby access went through `tj3client`;
@@ -146,7 +155,7 @@ export class SheetSender extends SheetHandlerBase {
     super(appName,);
     this.sheetType = type;
     const now = this.clock();
-    this.date = localDate(now,);
+    this.date = isoDate(now,);
     this.timeStamp = now;
   }
 
@@ -321,7 +330,7 @@ export class SheetSender extends SheetHandlerBase {
         this.templateAttributes,
       );
       await store.write(fileName, output,);
-      this.writtenAt.set(fileName, this.clock().getTime(),);
+      this.writtenAt.set(fileName, this.clock().epochMilliseconds,);
     }
 
     if (firstTemplateFile === null) {
@@ -357,7 +366,10 @@ export class SheetSender extends SheetHandlerBase {
       // Does not resend old templates. `timeStamp` has coarser resolution than
       // mtime; we add 1s to avoid truncation error (Ruby l.188-193).
       const written = this.writtenAt.get(attachment,);
-      if (written === undefined || written + 1000 < this.timeStamp.getTime()) {
+      if (
+        written === undefined ||
+        written + 1000 < this.timeStamp.epochMilliseconds
+      ) {
         this.info(`Old template ${attachment} found. Not sending it out.`,);
         continue;
       }

@@ -12,7 +12,7 @@ import { assert, assertEquals, } from "@std/assert";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { parseTjDate, temporal, } from "../../src/time/temporal.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import {
   daytimeToS,
@@ -35,12 +35,21 @@ describe("MspXmlRE (14.18.3)", () => {
   });
 
   describe("daytimeToS", () => {
-    it("formata segundos desde a meia-noite como HH:MM:SS", () => {
-      assertEquals(daytimeToS(9 * 3600,), "09:00:00",);
-      assertEquals(daytimeToS(17 * 3600 + 30 * 60 + 5,), "17:30:05",);
+    it("formata PlainTime como HH:MM:SS", () => {
+      assertEquals(daytimeToS(temporal.PlainTime.from("09:00",),), "09:00:00",);
+      assertEquals(
+        daytimeToS(temporal.PlainTime.from("17:30:05",),),
+        "17:30:05",
+      );
     });
     it("zero-pad", () => {
-      assertEquals(daytimeToS(0,), "00:00:00",);
+      assertEquals(daytimeToS(temporal.PlainTime.from("00:00",),), "00:00:00",);
+    });
+    it("renderiza o limite final do dia como 24:00:00", () => {
+      assertEquals(
+        daytimeToS(temporal.PlainTime.from("23:59:59.999999999",),),
+        "24:00:00",
+      );
     });
   });
 
@@ -51,8 +60,8 @@ describe("MspXmlRE (14.18.3)", () => {
     beforeEach(() => {
       project = createTestProject(1,);
       report = new Report(project, "msp", "msp.xml", null,);
-      report.set("start", TjTime.fromString("2026-01-01",),);
-      report.set("end", TjTime.fromString("2026-12-31",),);
+      report.set("start", parseTjDate("2026-01-01", "UTC",),);
+      report.set("end", parseTjDate("2026-12-31", "UTC",),);
       report.set("scenarios", [0,],);
       report.set("sortResources", [],);
       report.set("sortTasks", [],);

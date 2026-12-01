@@ -1,6 +1,23 @@
 import { PropertySet, } from "../property-set.ts";
 import { AttributeDefinition, } from "../../attributes/attribute-definition.ts";
 import { AttributeType, } from "../../attributes/attribute-type.ts";
+import { type Duration, type ZonedDateTime, } from "../../time/temporal.ts";
+
+/** Canonical Temporal values stored by task date and duration attributes. */
+export interface TaskTemporalAttributeTypes {
+  start: ZonedDateTime;
+  end: ZonedDateTime;
+  maxstart: ZonedDateTime;
+  maxend: ZonedDateTime;
+  minstart: ZonedDateTime;
+  minend: ZonedDateTime;
+  duration: Duration;
+  effort: Duration;
+  length: Duration;
+}
+
+/** All temporal task attributes are scenario-scoped. */
+export type TaskScenarioTemporalAttributeTypes = TaskTemporalAttributeTypes;
 
 /**
  * Registers the task-specific attributes (28 attributes).

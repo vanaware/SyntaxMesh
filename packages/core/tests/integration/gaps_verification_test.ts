@@ -24,12 +24,12 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Scenario, } from "../../src/model/scenario.ts";
 import { TaskJuggler, } from "../../src/taskjuggler.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import type { TaskScenario, } from "../../src/model/task-scenario.ts";
 import { LogicalAttribute, } from "../../src/logic/logical-attribute.ts";
 import { LogicalOperation, } from "../../src/logic/logical-operation.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { Query, } from "../../src/query/query.ts";
+import { parseTjDate, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
 describe("Bloco E — auditoria Fases 4–11 (Fase 11-Gaps)", () => {
   // ── G14 · MockProject foi totalmente removido ──────────────────────
@@ -95,13 +95,13 @@ describe("Bloco E — auditoria Fases 4–11 (Fase 11-Gaps)", () => {
     const project = createTestProject(1,);
     const task = new Task(project, "t1", "T1", null,);
     task.setForScenario("effort", 8, 0,);
-    task.setForScenario("start", TjTime.fromString("2026-03-01",), 0,);
+    task.setForScenario("start", parseTjDate("2026-03-01", "UTC",), 0,);
     const backup = task.backupAttributes();
     assertEquals(backup.length, 2, "[globalMap, scenarioMaps[]]",);
     // Apaga os bags do cenário 0; restaurar a backup deve re-registrar.
     task.restoreAttributes(backup,);
     assertEquals(task.getForScenario("effort", 0,), 8,);
-    const start = task.getForScenario("start", 0,) as TjTime;
+    const start = task.getForScenario("start", 0,) as ZonedDateTime;
     assertEquals(start.toString().slice(0, 10,), "2026-03-01",);
   });
 

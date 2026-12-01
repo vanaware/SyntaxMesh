@@ -15,17 +15,17 @@ import { Report, } from "../../src/model/report.ts";
 import { Material, } from "../../src/model/material.ts";
 import { Task, } from "../../src/model/task.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Relatório `materialreport` completo com as colunas padrão. */
 function makeReport(project: Project,): Report {
   const report = new Report(project, "mr", "mr.html", null,);
   report.typeSpec = "materialreport" as never;
-  report.set("start", TjTime.fromString("2026-01-01",),);
-  report.set("end", TjTime.fromString("2026-12-31",),);
+  report.set("start", parseTjDate("2026-01-01", "UTC",),);
+  report.set("end", parseTjDate("2026-12-31", "UTC",),);
   report.set("scenarios", [0,],);
   report.set("columns", [
     new TableColumnDefinition("no", "No.",),

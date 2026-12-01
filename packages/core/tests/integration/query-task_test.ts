@@ -9,11 +9,11 @@
  * exercitando o fallback de atributo base, e não mais `effort`.
  */
 import { describe, it, } from "@std/testing/bdd";
-import { assert, assertEquals, } from "@std/assert";
+import { assert, assertEquals, assertInstanceOf, } from "@std/assert";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 import { LogicalAttribute, } from "../../src/logic/logical-attribute.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
@@ -24,8 +24,8 @@ function makeQuery(
   project: Project,
   task: Task,
   attributeId: string,
-  start: TjTime,
-  end: TjTime,
+  start: ZonedDateTime,
+  end: ZonedDateTime,
 ): Query {
   return new Query({
     project,
@@ -41,16 +41,28 @@ describe("Query integração (11.12)", () => {
   it("makeQuery monta Query com janela temporal", () => {
     const project = createTestProject(1,);
     const task = new Task(project, "t1", "T1", null,);
+    const start = temporal.ZonedDateTime.from(
+      "2026-01-01T00:00:00Z[UTC]",
+    );
+    const end = temporal.ZonedDateTime.from(
+      "2026-01-02T00:00:00Z[UTC]",
+    );
     const q = makeQuery(
       project,
       task,
       "effort",
-      TjTime.fromString("2026-01-01",),
-      TjTime.fromString("2026-01-02",),
+      start,
+      end,
     );
     assertEquals(q.property, task,);
     assertEquals(q.attributeId, "effort",);
     assertEquals(q.scenarioIdx, 0,);
+    assertInstanceOf(q.start, temporal.ZonedDateTime,);
+    assertInstanceOf(q.end, temporal.ZonedDateTime,);
+    assertEquals(q.start, start,);
+    assertEquals(q.end, end,);
+    assertEquals(q.startIdx, project.dateToIdx(start,),);
+    assertEquals(q.endIdx, project.dateToIdx(end,),);
   });
 
   it("LogicalAttribute.eval dispara query.process (11.12.20)", () => {

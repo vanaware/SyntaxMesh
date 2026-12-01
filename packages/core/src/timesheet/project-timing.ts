@@ -10,7 +10,7 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/Project.rb
  */
-import type { TjTime, } from "../time/tj-time.ts";
+import type { Instant, PlainDate, ZonedDateTime, } from "../time/temporal.ts";
 
 /**
  * Subset of `Project` used by timesheet calculations.
@@ -31,7 +31,16 @@ export interface ProjectTiming {
    * @param forceIntoProject When `true`, clamps the result to the project range.
    * @returns The slot index.
    */
-  dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
+  dateToIdx(
+    date: Instant | ZonedDateTime | PlainDate,
+    forceIntoProject?: boolean,
+  ): number;
+
+  /** Current project instant. */
+  readonly now: Instant;
+
+  /** Explicit IANA timezone for project date-time values. */
+  readonly timezone: string;
 
   /**
    * Working hours of a standard working day.

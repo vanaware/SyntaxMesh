@@ -27,9 +27,9 @@ import { Picture, } from "../../src/model/picture.ts";
 import { type Journal, JournalEntry, } from "../../src/model/journal.ts";
 import type { JournalQueryLike, } from "../../src/model/journal.ts";
 import type { RichTextIntermediate, } from "../../src/richtext/rich-text-intermediate.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00Z[UTC]`,);
 
 /** Cria e registra uma entrada (o construtor já chama `addEntry`). */
 function entry(

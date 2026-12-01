@@ -97,6 +97,57 @@ export function fileKey(path: string,): string {
   return normalizeInputPath(path,);
 }
 
+/**
+ * Normalises Temporal/`Date` values that reach the envelope into ISO strings
+ * (phase 25 — 25.7.6, "regra de ouro" das bordas).
+ *
+ * The envelope is a **plain-data** contract (addendum §3.2): it must survive
+ * `structuredClone` (postMessage/worker) and be JSON round-trip-stable. Core
+ * sections already carry rendered strings, but the echo of the caller's
+ * arbitrary `appOptions.config` (`Record<string, unknown>`) is the one vector
+ * where a live canonical date can arrive. This walks the tree and replaces any
+ * `Date`/`Temporal.*` leaf with its ISO form.
+ *
+ * Short-circuiting: a subtree with no date is returned **by reference**, so the
+ * (potentially large) already-clean `results` tree is neither copied nor
+ * re-identified — only the branch that actually held a date is rebuilt.
+ */
+function toBoundaryData<T,>(
+  value: T,
+  seen: WeakMap<object, unknown>,
+): T {
+  if (value === null || typeof value !== "object") return value;
+  const obj = value as unknown as object;
+  if (obj instanceof Date) return obj.toISOString() as unknown as T;
+  // Polyfill and native Temporal both tag as `[object Temporal.<Type>]`.
+  if (Object.prototype.toString.call(obj,).startsWith("[object Temporal.",)) {
+    return (obj as { toString(): string }).toString() as unknown as T;
+  }
+  const cached = seen.get(obj,);
+  if (cached !== undefined) return cached as T;
+  if (Array.isArray(obj,)) {
+    let changed = false;
+    const out = obj.map((item,) => {
+      const next = toBoundaryData(item, seen,);
+      if (next !== item) changed = true;
+      return next;
+    },);
+    const result = changed ? out : obj;
+    seen.set(obj, result,);
+    return result as unknown as T;
+  }
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry,] of Object.entries(obj,)) {
+    const next = toBoundaryData(entry, seen,);
+    if (next !== entry) changed = true;
+    out[key] = next;
+  }
+  const result = changed ? out : obj;
+  seen.set(obj, result,);
+  return result as unknown as T;
+}
+
 /** Builds the final envelope from the parts already computed. */
 export function buildEnvelope(
   options: ExecutionOptionsEcho,
@@ -107,8 +158,8 @@ export function buildEnvelope(
   return {
     ok: exitCode === EXIT_OK,
     exitCode,
-    options,
-    messages: snapshotMessages(handler,),
-    results,
+    options: toBoundaryData(options, new WeakMap(),),
+    messages: toBoundaryData(snapshotMessages(handler,), new WeakMap(),),
+    results: toBoundaryData(results, new WeakMap(),),
   };
 }

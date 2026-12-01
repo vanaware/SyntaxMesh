@@ -16,7 +16,7 @@
 import {
   lastExecutedProject,
   type Project,
-  TjTime,
+  temporal,
 } from "@vanaware/syntaxmesh";
 
 /** Summary data — pure, with no references to the model. */
@@ -38,7 +38,12 @@ export interface ProjectSummary {
 
 /** `YYYY-MM-DD` date from a temporal attribute of the project. */
 function dateOf(value: unknown,): string | null {
-  return value instanceof TjTime ? value.to_s("%Y-%m-%d",) : null;
+  // Canonical path (25.7): project bounds are `ZonedDateTime` in the project's
+  // own zone; the calendar date is a `PlainDate` concern and is host-tz-free.
+  if (value instanceof temporal.ZonedDateTime) {
+    return value.toPlainDate().toString();
+  }
+  return null;
 }
 
 /** Sums the costs of the plan scenario (index 0). */

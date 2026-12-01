@@ -13,23 +13,34 @@
 import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Component, } from "../../src/ical/component.ts";
 import { ICalendar, } from "../../src/ical/i-calendar.ts";
 import { Person, } from "../../src/ical/person.ts";
 import { Todo, } from "../../src/ical/todo.ts";
 
+/** Unix epoch seconds → canonical UTC `ZonedDateTime` (replaces `LegacyTime.fromSeconds`). */
+const zoned = (epochSeconds: number,): ZonedDateTime =>
+  instantToZonedDateTime(
+    temporal.Instant.fromEpochMilliseconds(epochSeconds * 1000,),
+    "UTC",
+  );
+
 /** Época fixa do oracle: 2026-01-02T00:04:00Z. */
 const DOC_TIME = 1767312240;
-const START = TjTime.fromSeconds(1767283200,); // 2026-01-01T16:00:00Z
-const END = TjTime.fromSeconds(1767369600,); // 2026-01-02T16:00:00Z
+const START = zoned(1767283200,); // 2026-01-01T16:00:00Z
+const END = zoned(1767369600,); // 2026-01-02T16:00:00Z
 
 /** Subclasse de teste: o Ruby também deriva o tipo do nome da classe. */
 class Fake extends Component {}
 
 function doc(): ICalendar {
   const ical = new ICalendar("p",);
-  ical.creationDate = TjTime.fromSeconds(DOC_TIME,);
+  ical.creationDate = zoned(DOC_TIME,);
   ical.lastModified = ical.creationDate;
   return ical;
 }
@@ -106,7 +117,7 @@ describe("Component#to_s — campos obrigatórios (17.5.2.7)", () => {
   it("usa CREATED/LAST-MODIFIED do documento e DTSTART da data", () => {
     const ical = doc();
     const c = new Fake(ical, "u", "s", START,);
-    ical.lastModified = TjTime.fromSeconds(1767312300,);
+    ical.lastModified = zoned(1767312300,);
     const s = c.to_s();
     assert(s.includes("CREATED:20260102T000400Z\n",), s,);
     assert(s.includes("LAST-MODIFIED:20260102T000500Z\n",), s,);
@@ -220,7 +231,7 @@ describe("Component#dateTime (17.5.2.12)", () => {
 
   it("renderiza em UTC independentemente da zona corrente", () => {
     const ical = doc();
-    const t = TjTime.fromSeconds(0,);
+    const t = zoned(0,);
     assertEquals(ical.dateTime(t,), "19700101T000000Z",);
   });
 });

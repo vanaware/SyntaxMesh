@@ -142,6 +142,18 @@ beforeAll(async () => {
       'taskreport img "img" {\n  formats html, markdown\n  format markdown\n' +
       '  header "![Foto](fotos/a.jpg)"\n  columns name\n}\n',
   );
+  // Erro de agenda (loop de dependência): o parser aceita, mas `schedule()`
+  // falha (exit 1). Sem `--force-reports` nada é gravado; com a flag o
+  // relatório sai mesmo assim — é o contrato que a flag exercita (25.7.7).
+  await Deno.writeTextFile(
+    join(tempDir, "cyclic.tjp",),
+    'project prj "Ciclo" "1.0" 2026-01-01 - 2026-12-31 {\n' +
+      '  timezone "UTC"\n  now 2026-02-01\n}\n' +
+      'resource dev "Dev"\n' +
+      'task a "A" {\n  effort 2d\n  allocate dev\n  depends b\n}\n' +
+      'task b "B" {\n  effort 2d\n  allocate dev\n  depends a\n}\n' +
+      'taskreport cyc "cyc" {\n  formats csv\n  columns name, start, end\n}\n',
+  );
 },);
 
 afterAll(async () => {
@@ -338,15 +350,26 @@ describe("output policy — ponta a ponta (24.5.6/24.5.10–24.5.16)", () => {
   });
 
   it("--force-reports gera apesar do erro de agenda", async () => {
-    const out = outputDir();
-    const result = await runCli([
-      `${DOCS}Learning/mwe004/tutorial.tjp`,
-      "--output-dir",
-      out,
-      "--force-reports",
-    ],);
+    const fixture = join(tempDir, "cyclic.tjp",);
+    // Controle: sem a flag a agenda falha (exit 1) e nada é gravado.
+    const plain = outputDir();
     try {
-      // O exit continua 1 (o erro existe), mas os artefatos saem.
+      const blocked = await runCli([fixture, "--output-dir", plain,],);
+      assertEquals(blocked.code, 1, blocked.out + blocked.err,);
+      assertEquals(filesIn(plain,), [],);
+    } finally {
+      Deno.removeSync(plain, { recursive: true, },);
+    }
+    // Com `--force-reports` o exit continua 1 (o erro existe), mas os
+    // artefatos saem.
+    const out = outputDir();
+    try {
+      const result = await runCli([
+        fixture,
+        "--output-dir",
+        out,
+        "--force-reports",
+      ],);
       assertEquals(result.code, 1,);
       assertEquals(filesIn(out,).length > 0, true,);
     } finally {

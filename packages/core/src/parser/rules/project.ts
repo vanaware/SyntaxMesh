@@ -13,7 +13,7 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/TjpSyntaxRules.rb
  */
-import { TjTime, } from "../../time/tj-time.ts";
+import { checkTjTimeZone, } from "../../time/timezone.ts";
 import { RealFormat, } from "../../format/real-format.ts";
 import { Project, } from "../../model/project.ts";
 import type { CostType, } from "../../model/account.ts";
@@ -21,6 +21,14 @@ import { Journal, } from "../../model/journal.ts";
 import { Leave, } from "../../model/leave.ts";
 import { ScoreboardInterval, } from "../../time/scoreboard-interval.ts";
 import { WorkingHours, } from "../../calendar/working-hours.ts";
+import {
+  instantToZonedDateTime,
+  type PlainTime,
+  temporal,
+  type ZonedDateTime,
+  zonedToStr,
+} from "../../time/temporal.ts";
+import type { TimeInterval, } from "../../time/time-interval.ts";
 import {
   formatExtensionList,
   INCLUDE_FILE_EXTENSIONS,
@@ -60,6 +68,21 @@ function listAttr(parser: ProjectFileParser, name: string,): unknown[] {
     parser.project?.set(name, list,);
   }
   return list;
+}
+
+/** Converts lexer seconds since midnight to the Temporal working-time contract. */
+function workingTime(seconds: number,): PlainTime {
+  if (seconds === 24 * 60 * 60) {
+    return temporal.PlainTime.from("23:59:59.999999999",);
+  }
+  const hour = Math.floor(seconds / 3600,);
+  const minute = Math.floor((seconds % 3600) / 60,);
+  const second = seconds % 60;
+  return temporal.PlainTime.from(
+    `${String(hour,).padStart(2, "0",)}:${String(minute,).padStart(2, "0",)}:${
+      String(second,).padStart(2, "0",)
+    }`,
+  );
 }
 
 /** Registers the project rule block. */
@@ -149,8 +172,15 @@ export function registerProjectRules(p: ProjectFileParser,): void {
           String(this.val[2],),
           version,
         );
-        this.project.set("start", (this.val[4] as { start: TjTime }).start,);
-        this.project.set("end", (this.val[4] as { end: TjTime }).end,);
+        const interval = this.val[4] as TimeInterval;
+        this.project.set(
+          "start",
+          instantToZonedDateTime(interval.start, this.project.timezone,),
+        );
+        this.project.set(
+          "end",
+          instantToZonedDateTime(interval.end, this.project.timezone,),
+        );
         this.projectId = id;
         this.setGlobalMacros();
         this.property = null;
@@ -311,14 +341,17 @@ export function registerProjectRules(p: ProjectFileParser,): void {
     p.pattern(
       ["_now", "!date",],
       function (this: ProjectFileParser,): unknown {
-        const t = this.val[1] as TjTime;
-        this.project?.set("now", t,);
+        const t = this.val[1] as ZonedDateTime;
+        this.project?.set("now", t.toInstant(),);
         const sfi = this.sourceFileInfo[0] ?? this.getSourceFileInfo()!;
-        this.addScannerMacro(new Macro("now", t.to_s(), sfi,),);
+        this.addScannerMacro(new Macro("now", zonedToStr(t,), sfi,),);
         this.addScannerMacro(
           new Macro(
             "today",
-            t.to_s(this.project?.get("timeFormat",) as string | undefined,),
+            zonedToStr(
+              t,
+              this.project?.get("timeFormat",) as string | undefined,
+            ),
             sfi,
           ),
         );
@@ -339,14 +372,20 @@ export function registerProjectRules(p: ProjectFileParser,): void {
     p.pattern(
       ["_markdate", "!date",],
       function (this: ProjectFileParser,): unknown {
-        const t = this.val[1] as TjTime;
+        const t = this.val[1] as ZonedDateTime;
+        // Canonical value stored on the model (25.7.1 defect fix): a
+        // `ZonedDateTime` in the project timezone. The single consumer
+        // (`table-report.ts`) reads it via `queryDateFromLegacy`.
         this.project?.set("markdate", t,);
         const sfi = this.sourceFileInfo[0] ?? this.getSourceFileInfo()!;
-        this.addScannerMacro(new Macro("markdate", t.to_s(), sfi,),);
+        this.addScannerMacro(new Macro("markdate", zonedToStr(t,), sfi,),);
         this.addScannerMacro(
           new Macro(
             "today",
-            t.to_s(this.project?.get("timeFormat",) as string | undefined,),
+            zonedToStr(
+              t,
+              this.project?.get("timeFormat",) as string | undefined,
+            ),
             sfi,
           ),
         );
@@ -429,11 +468,13 @@ export function registerProjectRules(p: ProjectFileParser,): void {
             this.sourceFileInfo[1] ?? null,
           );
         }
-        if (minutes > Project.maxScheduleGranularity() / 60) {
+        const timezone = this.project?.timezone ?? "UTC";
+        const maxMinutes = Project.maxScheduleGranularity(timezone,) / 60;
+        if (minutes > maxMinutes) {
           this.error(
             "too_large_timing_res",
             "The maximum allowed timing resolution for the timezone is " +
-              `${Project.maxScheduleGranularity() / 60} minutes.`,
+              `${maxMinutes} minutes.`,
             this.sourceFileInfo[1] ?? null,
           );
         }
@@ -973,7 +1014,6 @@ export function registerProjectRules(p: ProjectFileParser,): void {
     p.pattern(
       ["_timezone", "!validTimeZone",],
       function (this: ProjectFileParser,): unknown {
-        TjTime.setTimeZone(String(this.val[1],),);
         this.project?.set("timezone", this.val[1],);
         return null;
       },
@@ -991,7 +1031,7 @@ export function registerProjectRules(p: ProjectFileParser,): void {
     p.pattern(
       ["$STRING",],
       function (this: ProjectFileParser,): unknown {
-        if (!TjTime.checkTimeZone(String(this.val[0],),)) {
+        if (!checkTjTimeZone(String(this.val[0],),)) {
           this.error(
             "bad_time_zone",
             `${String(this.val[0],)} is not a known time zone`,
@@ -1058,8 +1098,12 @@ export function registerProjectRules(p: ProjectFileParser,): void {
     if (!wh) return null;
     wh.timezone = (this.project?.get("timezone",) as string) ?? "UTC";
     try {
+      const ranges = times.map(([from, to,],) => [
+        workingTime(from,),
+        workingTime(to,),
+      ]) as Array<[PlainTime, PlainTime,]>;
       for (let i = 0; i < 7; i++) {
-        if (days[i]) wh.setWorkingHours(i, times,);
+        if (days[i]) wh.setWorkingHours(i, ranges,);
       }
     } catch (e) {
       this.error(

@@ -16,7 +16,13 @@ import type { Task, } from "../model/task.ts";
 import type { Resource, } from "../model/resource.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import type { Query, } from "../query/query.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  toInstant,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import { AppConfig, } from "../app-config.ts";
 import { ReportBase, } from "./report-base.ts";
 import { Event, ICalendar, Journal, Todo, } from "../ical/mod.ts";
@@ -34,7 +40,7 @@ interface JournalSource {
     hide: unknown,
   ): Array<{
     headline: string;
-    date: TjTime;
+    date: ZonedDateTime;
     summary: unknown;
     details: unknown;
     author: Resource | null;
@@ -99,12 +105,11 @@ export class ICalReport extends ReportBase {
       `${AppConfig.packageName}-${String(this.project.get("projectid",),)}`,
     );
     // Creation date: the earliest of the project start and now.
-    this.ical.creationDate = minTime(
-      this.project.get("start",) as TjTime,
-      TjTime.now(),
-    );
+    const tz = this.project.timezone;
+    const now = instantToZonedDateTime(this.project.now, tz,);
+    this.ical.creationDate = minTime(this.project.start ?? now, now,);
     // Last modification: the 'now' date of the project.
-    this.ical.lastModified = this.project.get("now",) as TjTime;
+    this.ical.lastModified = now;
 
     // Only the first requested scenario is considered.
     const scenarios = (this.a("scenarios",) as number[]) ?? [];
@@ -122,8 +127,8 @@ export class ICalReport extends ReportBase {
         this.ical,
         uid,
         task.name,
-        task.getForScenario("start", scenarioIdx,) as TjTime,
-        task.getForScenario("end", scenarioIdx,) as TjTime,
+        queryDateFromLegacy(task.getForScenario("start", scenarioIdx,), tz,)!,
+        queryDateFromLegacy(task.getForScenario("end", scenarioIdx,), tz,)!,
       );
       uidMap.set(task, todo.uid,);
 
@@ -180,8 +185,8 @@ export class ICalReport extends ReportBase {
           this.ical,
           uid,
           task.name,
-          task.getForScenario("start", scenarioIdx,) as TjTime,
-          task.getForScenario("end", scenarioIdx,) as TjTime,
+          queryDateFromLegacy(task.getForScenario("start", scenarioIdx,), tz,)!,
+          queryDateFromLegacy(task.getForScenario("end", scenarioIdx,), tz,)!,
         );
         if (noteStr) event.description = noteStr;
         if (organizer) {
@@ -224,10 +229,11 @@ export class ICalReport extends ReportBase {
       // Journal storage belongs to phase 16; without it there is no VJOURNAL.
       return;
     }
+    const tz = this.project.timezone;
     const entries = journal.entriesByTask(
       task,
-      this.a("start",),
-      this.a("end",),
+      queryDateFromLegacy(this.a("start",), tz,),
+      queryDateFromLegacy(this.a("end",), tz,),
       this.a("hideJournalEntry",),
     ) ?? [];
     for (const entry of entries) {
@@ -271,8 +277,8 @@ function richTextToString(value: unknown,): string {
   return String(value,);
 }
 
-function minTime(a: TjTime, b: TjTime,): TjTime {
-  return a.compareTo(b,) <= 0 ? a : b;
+function minTime(a: ZonedDateTime, b: ZonedDateTime,): ZonedDateTime {
+  return temporal.Instant.compare(toInstant(a,), toInstant(b,),) <= 0 ? a : b;
 }
 
 // Registers the `ical` content in the factory (14.11).

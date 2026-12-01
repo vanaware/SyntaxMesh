@@ -16,8 +16,14 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/Query.rb
  */
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import { RealFormat, } from "../format/real-format.ts";
+import { formatQueryDate, queryDateSortValue, } from "./query-date-format.ts";
 import { DateAttribute, } from "../attributes/scalar/date-attribute.ts";
 import { ReferenceAttribute, } from "../attributes/reference/reference-attribute.ts";
 import { RichTextAttribute, } from "../attributes/rich/rich-text-attribute.ts";
@@ -27,6 +33,9 @@ import { TjRuntimeError, } from "../model/errors.ts";
 import type { Project, } from "../model/project.ts";
 import type { PropertyTreeNode, } from "../model/property-tree-node.ts";
 import type { CustomData, } from "./custom-data.ts";
+
+/** Canonical Temporal inputs accepted for query windows. */
+export type QueryWindowInput = ZonedDateTime | Instant;
 
 /** Optional parameters of the `Query` constructor (11.6.3.2). */
 export interface QueryParams {
@@ -51,9 +60,9 @@ export interface QueryParams {
   /** Scenario index, when already known. */
   scenarioIdx?: number | undefined;
   /** Window start. */
-  start?: TjTime | null;
+  start?: QueryWindowInput | null;
   /** Window end. */
-  end?: TjTime | null;
+  end?: QueryWindowInput | null;
   /** Window start as a scheduling slot index. */
   startIdx?: number | null;
   /** Window end as a scheduling slot index. */
@@ -148,6 +157,22 @@ function asMethod(
     : undefined;
 }
 
+/** Normalizes canonical Temporal inputs to the project timezone. */
+function toQueryDate(
+  value: QueryWindowInput | null,
+  timeZone: string,
+): ZonedDateTime {
+  if (value instanceof temporal.ZonedDateTime) {
+    return value.timeZoneId === timeZone
+      ? value
+      : instantToZonedDateTime(value.toInstant(), timeZone,);
+  }
+  if (value instanceof temporal.Instant) {
+    return instantToZonedDateTime(value, timeZone,);
+  }
+  throw new Error(`Unsupported type ${typeof value}`,);
+}
+
 /**
  * A single attribute lookup after scheduling.
  *
@@ -179,8 +204,8 @@ export class Query {
   /** Scenario index; `undefined` until resolved. */
   scenarioIdx: number | undefined;
   // Private time fields kept in sync (11.6.1.4 / 11.6.2)
-  private _start: TjTime | null = null;
-  private _end: TjTime | null = null;
+  private _start: ZonedDateTime | null = null;
+  private _end: ZonedDateTime | null = null;
   private _startIdx: number | null = null;
   private _endIdx: number | null = null;
   // Formatting fields (11.6.1.5)
@@ -299,29 +324,25 @@ export class Query {
   /**
    * Window start; assigning it also recomputes `startIdx` from the project.
    */
-  get start(): TjTime | null {
+  get start(): ZonedDateTime | null {
     return this._start;
   }
-  set start(date: TjTime | null,) {
-    if (!(date instanceof TjTime)) {
-      throw new Error(`Unsupported type ${typeof date}`,);
-    }
-    this._start = date;
-    this._startIdx = this.project ? this.project.dateToIdx(date,) : null;
+  set start(date: QueryWindowInput | null,) {
+    const value = toQueryDate(date, this.project?.timezone ?? "UTC",);
+    this._start = value;
+    this._startIdx = this.project ? this.project.dateToIdx(value,) : null;
   }
 
   /**
    * Window end; assigning it also recomputes `endIdx` from the project.
    */
-  get end(): TjTime | null {
+  get end(): ZonedDateTime | null {
     return this._end;
   }
-  set end(date: TjTime | null,) {
-    if (!(date instanceof TjTime)) {
-      throw new Error(`Unsupported type ${typeof date}`,);
-    }
-    this._end = date;
-    this._endIdx = this.project ? this.project.dateToIdx(date,) : null;
+  set end(date: QueryWindowInput | null,) {
+    const value = toQueryDate(date, this.project?.timezone ?? "UTC",);
+    this._end = value;
+    this._endIdx = this.project ? this.project.dateToIdx(value,) : null;
   }
 
   /**
@@ -466,10 +487,16 @@ export class Query {
         } else if (this.project) {
           attr = this.project.get(this.attributeId,);
         }
-        if (attr instanceof TjTime) {
-          this.sortable = attr;
-          this.numerical = attr;
-          this.string = attr.to_s(this.timeFormat ?? undefined,);
+        // Query results keep the legacy formatting until reports migrate.
+        if (
+          attr instanceof temporal.ZonedDateTime ||
+          attr instanceof temporal.Instant
+        ) {
+          const date = attr instanceof temporal.ZonedDateTime
+            ? attr
+            : instantToZonedDateTime(attr, this.project!.timezone,);
+          this.sortable = this.numerical = queryDateSortValue(date,);
+          this.string = formatQueryDate(date, this.timeFormat ?? undefined,);
         } else {
           this.sortable = attr;
           this.string = attr === null || attr === undefined

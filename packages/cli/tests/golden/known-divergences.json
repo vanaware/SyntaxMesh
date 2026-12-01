@@ -488,7 +488,7 @@
       "id": "D45",
       "fixture": "*",
       "kind": "diagnostics",
-      "description": "Message-only normalizations (F21 26.5): date renderings (TjTime long form, plain ISO, JS ctime) canonicalize to a UTC instant; integral floats collapse (4.0 → 4); the leading source location (<PATH>:12:) is stripped (tj3 omits it on runtime errors); the report progress meter (Report …) is filtered on both sides.",
+      "description": "Message-only normalizations (F21 26.5): date renderings (legacy long form, plain ISO, JS ctime) canonicalize to a UTC instant; integral floats collapse (4.0 → 4); the leading source location (<PATH>:12:) is stripped (tj3 omits it on runtime errors); the report progress meter (Report …) is filtered on both sides.",
       "justification": "Representation, not behavior: the instant, the value and the message text are still compared; only the rendering is canonicalized symmetrically in the oracle and the harness.",
       "mitigation": "normalizeMessage (e2e-harness.ts) × normalize_message (cli-tj3.rb); unit-tested.",
       "priority": "low",

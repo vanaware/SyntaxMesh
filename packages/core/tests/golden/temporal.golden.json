@@ -1,0 +1,634 @@
+{
+  "version": "1",
+  "generated_by": "SyntaxMesh port canonical Temporal (temporal.ts), NOT the Ruby oracle",
+  "description": "Corrected Temporal golden: locks canonical formatTemporal strftime matrix + calendar-boundary + step + diff behavior on explicit IANA zones. Replaces the retired tjtime.golden.json. Regenerate only by running the port (.tmp/gen-temporal-golden.ts), never from Ruby.",
+  "note": "%Z is intentionally excluded: its abbreviation is ICU/version dependent, not a stable regression target.",
+  "cases": [
+    {
+      "description": "utc-mon format",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "format",
+      "expected": "2008/08/02/11 09:00:00 Monday Mon February Feb +0000 1 09 AM 042 05 02/11/08 09:00:00",
+      "format": "%Y/%y/%m/%d %H:%M:%S %A %a %B %b %z %Q %I %p %j %W %x %X"
+    },
+    {
+      "description": "utc-mon dayStart",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "dayStart",
+      "expected": "2008-02-11T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon hourStart",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "hourStart",
+      "expected": "2008-02-11T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon weekStartMon",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "weekStartMon",
+      "expected": "2008-02-11T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon weekStartSun",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "weekStartSun",
+      "expected": "2008-02-10T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon monthStart",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "monthStart",
+      "expected": "2008-02-01T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon quarterStart",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "quarterStart",
+      "expected": "2008-01-01T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon yearStart",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "yearStart",
+      "expected": "2008-01-01T00:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "utc-mon step-hour",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-hour",
+      "expected": "2008-02-11T10:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "hour"
+    },
+    {
+      "description": "utc-mon step-day",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-day",
+      "expected": "2008-02-12T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "day"
+    },
+    {
+      "description": "utc-mon step-week",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-week",
+      "expected": "2008-02-18T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "week"
+    },
+    {
+      "description": "utc-mon step-month",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-month",
+      "expected": "2008-03-11T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "month"
+    },
+    {
+      "description": "utc-mon step-quarter",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-quarter",
+      "expected": "2008-05-11T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "quarter"
+    },
+    {
+      "description": "utc-mon step-year",
+      "wall": "2008-02-11T09:00:00",
+      "tz": "UTC",
+      "op": "step-year",
+      "expected": "2009-02-11T09:00:00+0000",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "year"
+    },
+    {
+      "description": "ny-dst format",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "format",
+      "expected": "2024/24/06/03 09:00:00 Monday Mon June Jun -0400 2 09 AM 155 22 06/03/24 09:00:00",
+      "format": "%Y/%y/%m/%d %H:%M:%S %A %a %B %b %z %Q %I %p %j %W %x %X"
+    },
+    {
+      "description": "ny-dst dayStart",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "dayStart",
+      "expected": "2024-06-03T00:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst hourStart",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "hourStart",
+      "expected": "2024-06-03T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst weekStartMon",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "weekStartMon",
+      "expected": "2024-06-03T00:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst weekStartSun",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "weekStartSun",
+      "expected": "2024-06-02T00:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst monthStart",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "monthStart",
+      "expected": "2024-06-01T00:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst quarterStart",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "quarterStart",
+      "expected": "2024-04-01T00:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst yearStart",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "yearStart",
+      "expected": "2024-01-01T00:00:00-0500",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "ny-dst step-hour",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-hour",
+      "expected": "2024-06-03T10:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "hour"
+    },
+    {
+      "description": "ny-dst step-day",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-day",
+      "expected": "2024-06-04T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "day"
+    },
+    {
+      "description": "ny-dst step-week",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-week",
+      "expected": "2024-06-10T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "week"
+    },
+    {
+      "description": "ny-dst step-month",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-month",
+      "expected": "2024-07-03T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "month"
+    },
+    {
+      "description": "ny-dst step-quarter",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-quarter",
+      "expected": "2024-09-03T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "quarter"
+    },
+    {
+      "description": "ny-dst step-year",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "step-year",
+      "expected": "2025-06-03T09:00:00-0400",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "year"
+    },
+    {
+      "description": "berlin format",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "format",
+      "expected": "2024/24/01/15 14:30:45 Monday Mon January Jan +0100 1 02 PM 015 02 01/15/24 14:30:45",
+      "format": "%Y/%y/%m/%d %H:%M:%S %A %a %B %b %z %Q %I %p %j %W %x %X"
+    },
+    {
+      "description": "berlin dayStart",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "dayStart",
+      "expected": "2024-01-15T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin hourStart",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "hourStart",
+      "expected": "2024-01-15T14:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin weekStartMon",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "weekStartMon",
+      "expected": "2024-01-15T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin weekStartSun",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "weekStartSun",
+      "expected": "2024-01-14T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin monthStart",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "monthStart",
+      "expected": "2024-01-01T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin quarterStart",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "quarterStart",
+      "expected": "2024-01-01T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin yearStart",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "yearStart",
+      "expected": "2024-01-01T00:00:00+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "berlin step-hour",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-hour",
+      "expected": "2024-01-15T15:30:45+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "hour"
+    },
+    {
+      "description": "berlin step-day",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-day",
+      "expected": "2024-01-16T14:30:45+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "day"
+    },
+    {
+      "description": "berlin step-week",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-week",
+      "expected": "2024-01-22T14:30:45+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "week"
+    },
+    {
+      "description": "berlin step-month",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-month",
+      "expected": "2024-02-15T14:30:45+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "month"
+    },
+    {
+      "description": "berlin step-quarter",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-quarter",
+      "expected": "2024-04-15T14:30:45+0200",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "quarter"
+    },
+    {
+      "description": "berlin step-year",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "step-year",
+      "expected": "2025-01-15T14:30:45+0100",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "year"
+    },
+    {
+      "description": "chicago-leap format",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "format",
+      "expected": "2024/24/02/29 23:59:59 Thursday Thu February Feb -0600 1 11 PM 060 08 02/29/24 23:59:59",
+      "format": "%Y/%y/%m/%d %H:%M:%S %A %a %B %b %z %Q %I %p %j %W %x %X"
+    },
+    {
+      "description": "chicago-leap dayStart",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "dayStart",
+      "expected": "2024-02-29T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap hourStart",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "hourStart",
+      "expected": "2024-02-29T23:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap weekStartMon",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "weekStartMon",
+      "expected": "2024-02-26T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap weekStartSun",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "weekStartSun",
+      "expected": "2024-02-25T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap monthStart",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "monthStart",
+      "expected": "2024-02-01T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap quarterStart",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "quarterStart",
+      "expected": "2024-01-01T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap yearStart",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "yearStart",
+      "expected": "2024-01-01T00:00:00-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "chicago-leap step-hour",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-hour",
+      "expected": "2024-03-01T00:59:59-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "hour"
+    },
+    {
+      "description": "chicago-leap step-day",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-day",
+      "expected": "2024-03-01T23:59:59-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "day"
+    },
+    {
+      "description": "chicago-leap step-week",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-week",
+      "expected": "2024-03-07T23:59:59-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "week"
+    },
+    {
+      "description": "chicago-leap step-month",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-month",
+      "expected": "2024-03-29T23:59:59-0500",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "month"
+    },
+    {
+      "description": "chicago-leap step-quarter",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-quarter",
+      "expected": "2024-05-29T23:59:59-0500",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "quarter"
+    },
+    {
+      "description": "chicago-leap step-year",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "step-year",
+      "expected": "2025-02-28T23:59:59-0600",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "year"
+    },
+    {
+      "description": "tokyo-sun format",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "format",
+      "expected": "2023/23/12/31 00:00:00 Sunday Sun December Dec +0900 4 12 AM 365 52 12/31/23 00:00:00",
+      "format": "%Y/%y/%m/%d %H:%M:%S %A %a %B %b %z %Q %I %p %j %W %x %X"
+    },
+    {
+      "description": "tokyo-sun dayStart",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "dayStart",
+      "expected": "2023-12-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun hourStart",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "hourStart",
+      "expected": "2023-12-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun weekStartMon",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "weekStartMon",
+      "expected": "2023-12-25T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun weekStartSun",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "weekStartSun",
+      "expected": "2023-12-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun monthStart",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "monthStart",
+      "expected": "2023-12-01T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun quarterStart",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "quarterStart",
+      "expected": "2023-10-01T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun yearStart",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "yearStart",
+      "expected": "2023-01-01T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z"
+    },
+    {
+      "description": "tokyo-sun step-hour",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-hour",
+      "expected": "2023-12-31T01:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "hour"
+    },
+    {
+      "description": "tokyo-sun step-day",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-day",
+      "expected": "2024-01-01T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "day"
+    },
+    {
+      "description": "tokyo-sun step-week",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-week",
+      "expected": "2024-01-07T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "week"
+    },
+    {
+      "description": "tokyo-sun step-month",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-month",
+      "expected": "2024-01-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "month"
+    },
+    {
+      "description": "tokyo-sun step-quarter",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-quarter",
+      "expected": "2024-03-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "quarter"
+    },
+    {
+      "description": "tokyo-sun step-year",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "step-year",
+      "expected": "2024-12-31T00:00:00+0900",
+      "format": "%Y-%m-%dT%H:%M:%S%z",
+      "unit": "year"
+    },
+    {
+      "description": "ny-dst secondsDiff",
+      "wall": "2024-06-03T09:00:00",
+      "tz": "America/New_York",
+      "op": "secondsDiff",
+      "expected": 514699200,
+      "otherWall": "2008-02-11T09:00:00",
+      "otherTz": "UTC"
+    },
+    {
+      "description": "berlin secondsDiff",
+      "wall": "2024-01-15T14:30:45",
+      "tz": "Europe/Berlin",
+      "op": "secondsDiff",
+      "expected": 502605045,
+      "otherWall": "2008-02-11T09:00:00",
+      "otherTz": "UTC"
+    },
+    {
+      "description": "chicago-leap secondsDiff",
+      "wall": "2024-02-29T23:59:59",
+      "tz": "America/Chicago",
+      "op": "secondsDiff",
+      "expected": 506552399,
+      "otherWall": "2008-02-11T09:00:00",
+      "otherTz": "UTC"
+    },
+    {
+      "description": "tokyo-sun secondsDiff",
+      "wall": "2023-12-31T00:00:00",
+      "tz": "Asia/Tokyo",
+      "op": "secondsDiff",
+      "expected": 501228000,
+      "otherWall": "2008-02-11T09:00:00",
+      "otherTz": "UTC"
+    }
+  ]
+}

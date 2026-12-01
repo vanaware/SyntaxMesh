@@ -14,7 +14,7 @@ import { ChargeSet, } from "../../finance/charge-set.ts";
 import { Limits, } from "../../scheduling/limits.ts";
 import { ScoreboardInterval, } from "../../time/scoreboard-interval.ts";
 import { TimeInterval, } from "../../time/time-interval.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import { type ZonedDateTime, } from "../../time/temporal.ts";
 import { Account, } from "../../model/account.ts";
 import { Material, } from "../../model/material.ts";
 import { Resource, } from "../../model/resource.ts";
@@ -612,7 +612,7 @@ export function registerScenarioRules(p: ProjectFileParser,): void {
       ["_end", "!valDate",],
       function (this: ProjectFileParser,): unknown {
         if (this.limitInterval) {
-          this.limitInterval.end = this.val[1] as TjTime;
+          this.limitInterval.end = (this.val[1] as ZonedDateTime).toInstant();
         }
         return null;
       },
@@ -624,7 +624,7 @@ export function registerScenarioRules(p: ProjectFileParser,): void {
       function (this: ProjectFileParser,): unknown {
         const iv = this.val[1] as TimeInterval;
         this.limitInterval = new ScoreboardInterval(
-          this.project!.get("start",) as TjTime,
+          this.project!.start!.toInstant(),
           this.project!.get("scheduleGranularity",) as number,
           iv.start,
           iv.end,
@@ -651,7 +651,7 @@ export function registerScenarioRules(p: ProjectFileParser,): void {
       ["_start", "!valDate",],
       function (this: ProjectFileParser,): unknown {
         if (this.limitInterval) {
-          this.limitInterval.start = this.val[1] as TjTime;
+          this.limitInterval.start = (this.val[1] as ZonedDateTime).toInstant();
         }
         return null;
       },
@@ -665,10 +665,10 @@ export function registerScenarioRules(p: ProjectFileParser,): void {
       function (this: ProjectFileParser,): unknown {
         const project = this.project!;
         this.limitInterval = new ScoreboardInterval(
-          project.get("start",) as TjTime,
+          project.start!.toInstant(),
           project.get("scheduleGranularity",) as number,
-          project.get("start",) as TjTime,
-          project.get("end",) as TjTime,
+          project.start!.toInstant(),
+          project.end!.toInstant(),
         );
         this.limitResources = [];
         return this.val[0];

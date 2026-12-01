@@ -991,7 +991,7 @@ export function registerReportAttributes(propertySet: PropertySet,): void {
     ),
   );
 
-  // timezone: Time Zone (StringAttribute, inheritedFromParent=true, inheritedFromProject=true, isScenarioAttribute=false, default=TjTime.getTimeZone())
+  // timezone: Time Zone (StringAttribute, inheritedFromParent=true, inheritedFromProject=true, isScenarioAttribute=false, default=null)
   propertySet.addAttributeType(
     new AttributeDefinition(
       "timezone",

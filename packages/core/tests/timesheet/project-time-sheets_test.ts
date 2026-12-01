@@ -7,11 +7,11 @@
 import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { TimeSheet, } from "../../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../../src/timesheet/time-sheet-record.ts";
 import { TimeSheets, } from "../../src/timesheet/time-sheets.ts";
 import { buildFixture, intervalOf, messageIdsOf, } from "./fixture.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 const JAN = "2026-01-01";
 
@@ -37,7 +37,7 @@ describe("Project.checkTimeSheets (18.4.3–18.4.6)", () => {
     rec.remaining = 0;
     rec.status = new JournalEntry(
       f.project.journal,
-      TjTime.fromString("2026-01-31",),
+      parseTjDate("2026-01-31", "UTC",),
       "Progresso normal",
       f.effortTask,
     );

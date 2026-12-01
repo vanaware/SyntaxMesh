@@ -17,7 +17,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
@@ -33,7 +32,6 @@ const REPO_ROOT = new URL("../../../../", import.meta.url,);
 
 /** Parse + schedule de um `.tjp` do repo, como nos golden tests. */
 function loadProject(rel: string,): Project {
-  TjTime.setTimeZone("Europe/Berlin",);
   const mh = MessageHandlerInstance.instance;
   mh.messages.length = 0;
   mh.errors = 0;

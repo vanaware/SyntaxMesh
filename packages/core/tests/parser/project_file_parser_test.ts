@@ -18,7 +18,10 @@ import { Project, } from "../../src/model/project.ts";
 import { PropertyTreeNode, } from "../../src/model/property-tree-node.ts";
 import { Task, } from "../../src/model/task.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
+
+const ZD = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 function resetMessages(): void {
   MessageHandlerInstance.instance.messages.length = 0;
@@ -212,12 +215,15 @@ describe("ProjectFileParser — tokens e push-back (10.10.3)", () => {
     parser.close();
   });
 
-  it("nextToken converte DATE para objeto TjTime", () => {
+  it("nextToken mantém DATE como texto (regra aplica o fuso do projeto)", () => {
     const parser = new TokenProbeParser();
     parser.open("2026-03-01", true, true,);
     const t = parser.next();
     assertEquals(t[0], "DATE",);
-    assert(t[1] instanceof TjTime,);
+    // 25.7.2: o scanner apenas valida a estrutura do DATE e devolve o texto
+    // bruto — NÃO resolve fuso (a antiga leitura do `currentTimeZone` global
+    // foi removida). A regra `date` aplica o timezone do projeto.
+    assertEquals(t[1], "2026-03-01",);
     parser.close();
   });
 });
@@ -228,8 +234,8 @@ describe("ProjectFileParser — setGlobalMacros (10.10.4)", () => {
     const parser = new TokenProbeParser();
     parser.open("x", true, true,);
     const project = new Project("prj", "P", "1.0",);
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     parser.project = project;
     parser.setGlobalMacros();
     // A pilha de macros do scanner conhece as 4 macros.
@@ -253,8 +259,8 @@ describe("ProjectFileParser — setGlobalMacros (10.10.4)", () => {
     const parser = new TokenProbeParser();
     parser.open('"${projectstart}"', true, true,);
     const project = new Project("prj", "P", "1.0",);
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     parser.project = project;
     parser.setGlobalMacros();
     const token = parser.next();
@@ -294,12 +300,12 @@ describe("ProjectFileParser — helpers de regras (10.10.5)", () => {
     resetMessages();
     const parser = new ProjectFileParser();
     const project = new Project("prj", "P", "1.0",);
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     parser.project = project;
     const iv = new TimeInterval(
-      TjTime.fromString("2026-02-01",),
-      TjTime.fromString("2026-03-01",),
+      parseTjDate("2026-02-01", "UTC",).toInstant(),
+      parseTjDate("2026-03-01", "UTC",).toInstant(),
     );
     parser.checkInterval(iv,);
     assertEquals(
@@ -312,12 +318,12 @@ describe("ProjectFileParser — helpers de regras (10.10.5)", () => {
     resetMessages();
     const parser = new ProjectFileParser();
     const project = new Project("prj", "P", "1.0",);
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     parser.project = project;
     const iv = new TimeInterval(
-      TjTime.fromString("2025-01-01",),
-      TjTime.fromString("2025-02-01",),
+      parseTjDate("2025-01-01", "UTC",).toInstant(),
+      parseTjDate("2025-02-01", "UTC",).toInstant(),
     );
     parser.checkInterval(iv,);
     assert(messageIds().includes("interval_start_in_range",),);

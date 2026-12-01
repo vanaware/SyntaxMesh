@@ -29,7 +29,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { NotYetImplementedError, } from "../../src/model/errors.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableReport, } from "../../src/reports/table-report.ts";
@@ -102,7 +101,6 @@ function runTsCase(
   goldenCase: GoldenCase,
 ): { outcomes: Map<string, TsReportOutcome>; fatal?: string } {
   const outcomes = new Map<string, TsReportOutcome>();
-  TjTime.setTimeZone(goldenCase.tz,);
   const mh = MessageHandlerInstance.instance;
   mh.messages.length = 0;
   mh.errors = 0;

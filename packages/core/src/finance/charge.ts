@@ -10,7 +10,7 @@ import { TjArgumentError, } from "../attributes/errors.ts";
 import { TjInternalError, } from "../model/errors.ts";
 import { type Task, } from "../model/task.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import { durationTotal, type ZonedDateTime, } from "../time/temporal.ts";
 
 /**
  * Distribution modes of a `Charge`.
@@ -71,36 +71,42 @@ export class Charge {
       case "onStart": {
         const start = this.task.getForScenario("start", this.scenarioIdx,) as
           | null
-          | TjTime;
+          | ZonedDateTime;
         if (start === null) {
           return 0.0;
         }
-        return period.contains(start,) ? this.amount : 0.0;
+        return period.contains(start.toInstant(),) ? this.amount : 0.0;
       }
       case "onEnd": {
         const end = this.task.getForScenario("end", this.scenarioIdx,) as
           | null
-          | TjTime;
+          | ZonedDateTime;
         if (end === null) {
           return 0.0;
         }
-        return period.contains(end,) ? this.amount : 0.0;
+        return period.contains(end.toInstant(),) ? this.amount : 0.0;
       }
       case "perDiem": {
         const start = this.task.getForScenario("start", this.scenarioIdx,) as
           | null
-          | TjTime;
+          | ZonedDateTime;
         const end = this.task.getForScenario("end", this.scenarioIdx,) as
           | null
-          | TjTime;
+          | ZonedDateTime;
         if (start === null || end === null) {
           return 0.0;
         }
-        const iv = period.intersection(new TimeInterval(start, end,),);
+        const iv = period.intersection(
+          new TimeInterval(start.toInstant(), end.toInstant(),),
+        );
         if (iv === null) {
           return 0.0;
         }
-        return (iv.end.diff(iv.start,) / (60 * 60 * 24)) * this.amount;
+        return (durationTotal(
+          TimeInterval.fromInterval(iv,).duration(),
+          "seconds",
+        ) /
+          (60 * 60 * 24)) * this.amount;
       }
       default: {
         // TypeScript exhaustive check: this branch is unreachable.

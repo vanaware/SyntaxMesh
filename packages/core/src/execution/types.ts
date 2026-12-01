@@ -84,7 +84,13 @@ export interface ExecutionSheetAppOptions {
   workingDir?: string | null;
   /** Report what the app would do without writing or sending anything. */
   dryRun?: boolean;
-  /** Parsed YAML configuration handed in by the caller; the core never reads it. */
+  /**
+   * Parsed YAML configuration handed in by the caller; the core never reads it.
+   *
+   * Arbitrary data crossing the boundary: any `Date`/`Temporal.*` value inside
+   * is ISO-normalised by the envelope builder (25.7.6) so the echo stays plain,
+   * structured-cloneable data.
+   */
   config?: Record<string, unknown> | null;
   /** Upper bound of the period being processed (ISO date or epoch value). */
   endDate?: string | number | null;

@@ -29,7 +29,6 @@ import { Account, } from "../../src/model/account.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
@@ -42,8 +41,9 @@ import { MspXmlRE, } from "../../src/reports/msp-xml-re.ts";
 import { BreakdownReport, } from "../../src/reports/breakdown-report.ts";
 import type { ReportTableLine, } from "../../src/reports/report-table-line.ts";
 import type { PropertyTreeNode, } from "../../src/model/property-tree-node.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => parseTjDate(s, "UTC",);
 
 const HEADER = `project prj "C6 hide/rollup" "1.0" 2026-01-01 - 2026-12-31 {
   timezone "UTC"

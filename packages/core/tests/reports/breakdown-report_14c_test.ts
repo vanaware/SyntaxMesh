@@ -22,15 +22,15 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { CostEvent, } from "../../src/model/cost-event.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { BreakdownReport, } from "../../src/reports/breakdown-report.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import type { LogicalOperation, } from "../../src/logic/logical-operation.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => parseTjDate(s, "UTC",);
 
 /** Relatório de breakdown pronto para gerar (project.start/end do fixture). */
 function makeReport(

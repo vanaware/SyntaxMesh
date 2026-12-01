@@ -1,8 +1,9 @@
 import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, assertThrows, } from "@std/assert";
-import { Interval, } from "../../src/time/interval.ts";
+import { TjArgumentError, } from "../../src/model/errors.ts";
+import { type Comparable, Interval, } from "../../src/time/interval.ts";
 import { IntervalList, } from "../../src/time/interval-list.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { type Instant, parseInstant, } from "../../src/time/temporal.ts";
 
 describe("IntervalList", () => {
   describe("extends Array with Symbol.species", () => {
@@ -54,6 +55,43 @@ describe("IntervalList", () => {
       const list = new IntervalList<Interval<number>>();
       list.push(new Interval(0, 1,),);
       assertEquals(list.length, 1,);
+    });
+
+    it("merges touching Instant intervals at nanosecond precision", () => {
+      const list = new IntervalList<Interval<Instant>>();
+      const start = parseInstant("2026-01-01T00:00:00.000000001Z",);
+      const boundary = parseInstant("2026-01-01T00:00:00.000000002Z",);
+      const end = parseInstant("2026-01-01T00:00:00.000000003Z",);
+
+      list.push(new Interval(start, boundary,),);
+      list.push(new Interval(boundary, end,),);
+
+      assertEquals(list.length, 1,);
+      assertEquals(
+        list[0]!.start.toString(),
+        "2026-01-01T00:00:00.000000001Z",
+      );
+      assertEquals(list[0]!.end.toString(), "2026-01-01T00:00:00.000000003Z",);
+    });
+
+    it("keeps Instant intervals ordered when separated by one nanosecond", () => {
+      const list = new IntervalList<Interval<Instant>>();
+      const start = parseInstant("2026-01-01T00:00:00.000000001Z",);
+      const end = parseInstant("2026-01-01T00:00:00.000000002Z",);
+      const later = parseInstant("2026-01-01T00:00:00.000000003Z",);
+
+      list.push(new Interval(start, end,),);
+      list.push(new Interval(later, later.add({ nanoseconds: 1, },),),);
+
+      assertEquals(list.length, 2,);
+      assertEquals(
+        list[0]!.start.toString(),
+        "2026-01-01T00:00:00.000000001Z",
+      );
+      assertEquals(
+        list[1]!.start.toString(),
+        "2026-01-01T00:00:00.000000003Z",
+      );
     });
   });
 
@@ -115,19 +153,75 @@ describe("IntervalList", () => {
       assertEquals(res[0]!.end, 3,);
     });
 
-    it("works with TjTime", () => {
-      const t1 = TjTime.fromString("2026-01-01-00:00:00",);
-      const t2 = TjTime.fromString("2026-01-01-02:00:00",);
-      const t3 = TjTime.fromString("2026-01-01-01:00:00",);
-      const t4 = TjTime.fromString("2026-01-01-03:00:00",);
-      const a = new IntervalList<Interval<TjTime>>();
+    it("works with Instant", () => {
+      const t1 = parseInstant("2026-01-01T00:00:00Z",);
+      const t2 = parseInstant("2026-01-01T02:00:00Z",);
+      const t3 = parseInstant("2026-01-01T01:00:00Z",);
+      const t4 = parseInstant("2026-01-01T03:00:00Z",);
+      const a = new IntervalList<Interval<Instant>>();
       a.push(new Interval(t1, t2,),);
-      const b = new IntervalList<Interval<TjTime>>();
+      const b = new IntervalList<Interval<Instant>>();
       b.push(new Interval(t3, t4,),);
       const res = a.intersect(b,);
       assertEquals(res.length, 1,);
-      assertEquals(res[0]!.start, t3,);
-      assertEquals(res[0]!.end, t2,);
+      assertEquals(res[0]!.start.toString(), "2026-01-01T01:00:00Z",);
+      assertEquals(res[0]!.end.toString(), "2026-01-01T02:00:00Z",);
+    });
+
+    it("intersects Instant intervals at nanosecond precision", () => {
+      const a = new IntervalList<Interval<Instant>>();
+      a.push(
+        new Interval(
+          parseInstant("2026-01-01T00:00:00.000000001Z",),
+          parseInstant("2026-01-01T00:00:00.000000004Z",),
+        ),
+      );
+      const b = new IntervalList<Interval<Instant>>();
+      b.push(
+        new Interval(
+          parseInstant("2026-01-01T00:00:00.000000002Z",),
+          parseInstant("2026-01-01T00:00:00.000000003Z",),
+        ),
+      );
+
+      const res = a.intersect(b,);
+
+      assertEquals(res.length, 1,);
+      assertEquals(res[0]!.start.toString(), "2026-01-01T00:00:00.000000002Z",);
+      assertEquals(res[0]!.end.toString(), "2026-01-01T00:00:00.000000003Z",);
+    });
+  });
+
+  describe("bound kind validation", () => {
+    it("rejects mixed bound kinds when pushing", () => {
+      const list = new IntervalList<Interval<Comparable>>();
+      list.push(new Interval(1, 2,),);
+      const start = parseInstant("2026-01-01T00:00:00Z",);
+      const end = parseInstant("2026-01-01T00:01:00Z",);
+
+      assertThrows(
+        () => list.push(new Interval(start, end,),),
+        TjArgumentError,
+        "Class mismatch",
+      );
+    });
+
+    it("rejects mixed bound kinds when intersecting", () => {
+      const numbers = new IntervalList<Interval<Comparable>>();
+      numbers.push(new Interval(1, 2,),);
+      const instants = new IntervalList<Interval<Comparable>>();
+      instants.push(
+        new Interval(
+          parseInstant("2026-01-01T00:00:00Z",),
+          parseInstant("2026-01-01T00:01:00Z",),
+        ),
+      );
+
+      assertThrows(
+        () => numbers.intersect(instants,),
+        TjArgumentError,
+        "Class mismatch",
+      );
     });
   });
 

@@ -134,12 +134,12 @@ const CLI_NOISE = [
 // --- date / float canonicalization (messages only, F21 26.5) ----------------
 //
 // The port and `tj3` render the same instant differently: `tj3` uses the
-// TjTime long form (`2007-04-25-11:00-+0000`), the port sometimes a plain ISO
+// LegacyTime long form (`2007-04-25-11:00-+0000`), the port sometimes a plain ISO
 // date or a JS `Date.toString()` ctime. All three are canonicalized to UTC
 // `YYYY-MM-DDTHH:MMZ` so the comparison checks the instant, not the rendering.
 // Applied to messages only — artifact content keeps its own comparison.
 
-/** TjTime long form: `YYYY-MM-DD-HH:MM-±HHMM`. */
+/** LegacyTime long form: `YYYY-MM-DD-HH:MM-±HHMM`. */
 const DATE_LONG = /\d{4}-\d{2}-\d{2}-\d{2}:\d{2}-[+-]\d{4}/g;
 /** JS `Date.toString()` ctime: `Wed Apr 25 2007 08:00:00 GMT-0300 (…)`. */
 const DATE_CTIME =

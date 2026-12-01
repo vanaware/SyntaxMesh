@@ -7,12 +7,17 @@
  */
 import { type Task, } from "./task.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import {
   countEligibleDays,
-  distributeDays,
   distributeFractions,
   type DistributionContext,
+  inLeaves,
   type PeriodModifier,
   perPeriod,
 } from "../accounting/distribution.ts";
@@ -106,33 +111,40 @@ export class ExtendedCharge {
   turnover(period: TimeInterval,): number {
     if (!this._task || !this._ctx) return 0;
     const scenario = this._task.scenarioData(this._scIdx,);
-    const taskStart = scenario.a("start",) as TjTime | null;
-    const taskEnd = scenario.a("end",) as TjTime | null;
+    const taskStart = scenario.a("start",) as ZonedDateTime | null;
+    const taskEnd = scenario.a("end",) as ZonedDateTime | null;
     if (!taskStart || !taskEnd) return 0;
 
-    // Point case (§3.2): onstart/onEnd — we check whether the UTC day of the
-    // key date is contained in the period (inclusive on both ends).
+    const timeZone = this._task.project.timezone;
+    const taskStartDay = taskStart.toPlainDate();
+    const taskEndDay = taskEnd.toPlainDate();
+    const periodStartDay = instantToZonedDateTime(
+      period.start,
+      timeZone,
+    ).toPlainDate();
+    const periodEndDay = instantToZonedDateTime(
+      period.end,
+      timeZone,
+    ).toPlainDate();
+
+    // Point case (§3.2): onstart/onEnd — the local calendar date is contained
+    // in the inclusive report period.
     if (this.modifier === "onstart") {
-      return dayInPeriod(taskStart.toDate(), period,) ? this.amount : 0;
+      return dayInPeriod(taskStartDay, periodStartDay, periodEndDay,)
+        ? this.amount
+        : 0;
     }
     if (this.modifier === "onend") {
-      return dayInPeriod(taskEnd.toDate(), period,) ? this.amount : 0;
+      return dayInPeriod(taskEndDay, periodStartDay, periodEndDay,)
+        ? this.amount
+        : 0;
     }
 
-    // Day-level intersection (inclusive) — `distribution.ts` iterates discrete
-    // days, so a half-open `Interval.intersection` [start, end) would fail when
-    // the period and the task share only a single day.
-    const aMs = Math.max(
-      dayStartMs(taskStart.toDate(),),
-      dayStartMs(period.start.toDate(),),
-    );
-    const bMs = Math.min(
-      dayStartMs(taskEnd.toDate(),),
-      dayStartMs(period.end.toDate(),),
-    );
-    if (aMs > bMs) return 0;
-    const a = new Date(aMs,);
-    const b = new Date(bMs,);
+    // Day-level intersection (inclusive) — distribution iterates discrete
+    // calendar dates, so the report period includes both boundary dates.
+    const a = laterDate(taskStartDay, periodStartDay,);
+    const b = earlierDate(taskEndDay, periodEndDay,);
+    if (temporal.PlainDate.compare(a, b,) > 0) return 0;
     const ctx = this._ctx;
 
     switch (this.modifier) {
@@ -148,11 +160,7 @@ export class ExtendedCharge {
           ctx,
         );
       case "distributed": {
-        const totalEligible = countEligibleDays(
-          taskStart.toDate(),
-          taskEnd.toDate(),
-          ctx,
-        );
+        const totalEligible = countEligibleDays(taskStartDay, taskEndDay, ctx,);
         if (totalEligible === 0) return 0;
         const interEligible = countEligibleDays(a, b, ctx,);
         return this.amount * interEligible / totalEligible;
@@ -160,26 +168,29 @@ export class ExtendedCharge {
       case "distribution": {
         const fr = this.distribution ?? [];
         if (fr.length === 0) return 0;
-        // Array of values per eligible day of the TASK.
         const perDay = distributeFractions(
           this.amount,
           fr,
-          taskStart.toDate(),
-          taskEnd.toDate(),
+          taskStartDay,
+          taskEndDay,
           ctx,
         );
-        // Determine which eligible task days fall in the intersection.
-        const MS_DAY = 86_400_000;
-        const taskStartMs = dayStartMs(taskStart.toDate(),);
-        const taskEndMs = dayStartMs(taskEnd.toDate(),);
         let sum = 0;
         let idx = 0;
-        for (let t = taskStartMs; t <= taskEndMs; t += MS_DAY) {
+        for (
+          let day = taskStartDay;
+          temporal.PlainDate.compare(day, taskEndDay,) <= 0;
+          day = day.add({ days: 1, },)
+        ) {
           const eligible = ctx.timebasis === "duration" ||
-            (ctx.isWorkingCalendarDay(new Date(t,),) &&
-              !coveredByLeave(t, ctx,));
+            (ctx.isWorkingCalendarDay(day,) && !inLeaves(day, ctx.leaves,));
           if (!eligible) continue;
-          if (t >= aMs && t <= bMs) sum += perDay[idx] ?? 0;
+          if (
+            temporal.PlainDate.compare(day, a,) >= 0 &&
+            temporal.PlainDate.compare(day, b,) <= 0
+          ) {
+            sum += perDay[idx] ?? 0;
+          }
           idx++;
         }
         return sum;
@@ -199,32 +210,20 @@ export class ExtendedCharge {
   }
 }
 
-/** UTC midnight of a `Date` (day arithmetic kept in UTC). */
-function dayStartMs(d: Date,): number {
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(),);
+function laterDate(a: PlainDate, b: PlainDate,): PlainDate {
+  return temporal.PlainDate.compare(a, b,) >= 0 ? a : b;
 }
 
-/** Whether a UTC day (in ms) is covered by any of the `ctx` leaves. */
-function coveredByLeave(ms: number, ctx: DistributionContext,): boolean {
-  for (const l of ctx.leaves) {
-    const s = Date.UTC(
-      l.start.getUTCFullYear(),
-      l.start.getUTCMonth(),
-      l.start.getUTCDate(),
-    );
-    const e = Date.UTC(
-      l.end.getUTCFullYear(),
-      l.end.getUTCMonth(),
-      l.end.getUTCDate(),
-    );
-    if (ms >= s && ms <= e) return true;
-  }
-  return false;
+function earlierDate(a: PlainDate, b: PlainDate,): PlainDate {
+  return temporal.PlainDate.compare(a, b,) <= 0 ? a : b;
 }
 
-/** Whether the UTC day of `d` falls inside `period` (inclusive). */
-function dayInPeriod(d: Date, period: TimeInterval,): boolean {
-  const ms = dayStartMs(d,);
-  return ms >= dayStartMs(period.start.toDate(),) &&
-    ms <= dayStartMs(period.end.toDate(),);
+/** Whether a calendar date falls inside the inclusive report period. */
+function dayInPeriod(
+  day: PlainDate,
+  start: PlainDate,
+  end: PlainDate,
+): boolean {
+  return temporal.PlainDate.compare(day, start,) >= 0 &&
+    temporal.PlainDate.compare(day, end,) <= 0;
 }

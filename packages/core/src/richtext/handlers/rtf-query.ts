@@ -24,7 +24,14 @@ import type { SourceFileInfo, } from "../../source-file-info.ts";
 import type { Query, } from "../../query/query.ts";
 import { SimpleQueryExpander, } from "../../query/simple-query-expander.ts";
 import type { Project, } from "../../model/project.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  parseDate,
+  parseDateTime,
+  parseInstant,
+  plainDateToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import { RealFormat, } from "../../format/real-format.ts";
 import type { RichTextIntermediate, } from "../rich-text-intermediate.ts";
 
@@ -91,6 +98,24 @@ function hasToHtml(value: unknown,): value is RichTextIntermediate & {
     typeof (value as { to_html?: unknown }).to_html === "function";
 }
 
+/** Parses RichText query dates in the explicit project timezone. */
+function parseQueryDate(value: string, timeZone: string,): ZonedDateTime {
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value,)) {
+    return plainDateToZonedDateTime(parseDate(value,), timeZone,);
+  }
+  if (/^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(?::\d{1,2})?$/.test(value,)) {
+    return parseDateTime(value.replace("T", "-",), timeZone,);
+  }
+  if (
+    /^\d{4}-\d{1,2}-\d{1,2}-\d{1,2}:\d{1,2}(?::\d{1,2})?-?[+-]\d{4}$/.test(
+      value,
+    )
+  ) {
+    return instantToZonedDateTime(parseInstant(value,), timeZone,);
+  }
+  return parseDateTime(value, timeZone,);
+}
+
 export class RTFQuery extends RTFWithQuerySupport {
   private readonly project: Project | null;
 
@@ -155,6 +180,7 @@ export class RTFQuery extends RTFWithQuerySupport {
       throw new Error("No Query has been registered for this RichText yet!",);
     }
     const query = this.query.dup();
+    query.project = this.project;
 
     // Validates and expands each argument.
     const expandedArgs: Record<string, string> = {};
@@ -199,10 +225,16 @@ export class RTFQuery extends RTFWithQuerySupport {
       query.attributeId = expandedArgs["attribute"];
     }
     if (expandedArgs["start"]) {
-      query.start = TjTime.fromString(expandedArgs["start"],);
+      query.start = parseQueryDate(
+        expandedArgs["start"],
+        this.project?.timezone ?? "UTC",
+      );
     }
     if (expandedArgs["end"]) {
-      query.end = TjTime.fromString(expandedArgs["end"],);
+      query.end = parseQueryDate(
+        expandedArgs["end"],
+        this.project?.timezone ?? "UTC",
+      );
     }
     if (expandedArgs["numberformat"]) {
       const fmt = RTFQuery.parseFormat(expandedArgs["numberformat"],);
@@ -215,7 +247,6 @@ export class RTFQuery extends RTFWithQuerySupport {
       const fmt = RTFQuery.parseFormat(expandedArgs["currencyformat"],);
       if (fmt) query.currencyFormat = fmt;
     }
-    query.project = this.project;
 
     // Os mais elaborados.
     this.setScenarioIdx(query, expandedArgs,);

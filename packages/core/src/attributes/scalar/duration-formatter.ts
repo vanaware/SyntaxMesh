@@ -1,16 +1,27 @@
 /**
- * Formats a duration in seconds into the TaskJuggler format.
+ * Formats a Temporal duration into the TaskJuggler format.
  *
  * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:DurationAttribute
  */
 
+import { TjArgumentError, } from "../../model/errors.ts";
+import {
+  type Duration,
+  durationTotal,
+  temporal,
+} from "../../time/temporal.ts";
+
 /**
- * Converts a duration in seconds into a readable string.
+ * Converts a Temporal duration into a readable string.
  *
  * Format: `<n>h` for whole hours, `<n>m` for minutes, `<n>s` for seconds, or
  * combinations such as `1h30m`. A zero value returns `0s`.
  */
-export function formatDuration(seconds: number,): string {
+export function formatDuration(duration: Duration,): string {
+  if (!(duration instanceof temporal.Duration)) {
+    throw new TjArgumentError("Expected a Temporal.Duration",);
+  }
+  const seconds = durationTotal(duration, "seconds",);
   if (!Number.isFinite(seconds,)) {
     return "0s";
   }

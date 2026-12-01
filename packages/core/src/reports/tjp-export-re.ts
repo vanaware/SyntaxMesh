@@ -23,13 +23,17 @@ import type { Resource, } from "../model/resource.ts";
 import type { Material, } from "../model/material.ts";
 import type { MaterialAllocation, } from "../model/material-allocation.ts";
 import type { MaterialBooking, } from "../model/material-booking.ts";
-import type { BookingTail, } from "../model/booking-period.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  durationTotal,
+  formatTemporal,
+  type Instant,
+  instantToZonedDateTime,
+  temporal,
+} from "../time/temporal.ts";
 import type { Shift, } from "../model/shift.ts";
 import type { Scenario, } from "../model/scenario.ts";
 import type { AttributeDefinition, } from "../attributes/attribute-definition.ts";
 import type { Booking, } from "../scheduling/booking.ts";
-import { TimeInterval, } from "../time/time-interval.ts";
 import { Log, } from "../log.ts";
 import { ReportBase, } from "./report-base.ts";
 
@@ -161,6 +165,27 @@ export class TjpExportRE extends ReportBase {
   // ------------------------------------------------------------------
 
   /**
+   * Renders a project bound as a re-parseable TJP `YYYY-MM-DD` date.
+   *
+   * Transitional adapter (25.4.3): `Project.get('start'/'end')` now returns a
+   * canonical `ZonedDateTime`; `String()` of it would leak an ISO zone-annotated
+   * token the parser rejects (breaking the C5.7/ADR 039 round-trip). We render
+   * the calendar date in the value's own zone to reproduce the legacy output.
+   */
+  private exportDate(value: unknown,): string {
+    if (value instanceof temporal.ZonedDateTime) {
+      return value.toPlainDate().toString();
+    }
+    if (value instanceof temporal.Instant) {
+      return instantToZonedDateTime(
+        value,
+        this.project.timezone,
+      ).toPlainDate().toString();
+    }
+    return String(value,);
+  }
+
+  /**
    * Emits the `project` block: ids, granularity, timezone, custom attribute
    * declarations and the root scenario.
    */
@@ -174,7 +199,8 @@ export class TjpExportRE extends ReportBase {
     const pname = p.get("name",) ?? p.name;
     const pver = p.get("version",) ?? p.version;
     this.file += `project ${pid} "${pname}" ` +
-      `"${pver}" ${p.get("start",)} - ${p.get("end",)} {\n`;
+      `"${pver}" ${this.exportDate(p.get("start",),)} - ` +
+      `${this.exportDate(p.get("end",),)} {\n`;
     const granularity = p.get("scheduleGranularity",) as number;
     if (granularity !== 3600) {
       this.generateAttributeText(
@@ -589,20 +615,28 @@ export class TjpExportRE extends ReportBase {
    * `onstart` only depends on the first covered day, that is equivalent for
    * accounting.
    */
-  private bookingTailText(booking: {
-    isTemporal(): boolean;
-    date: TjTime;
-    tail: BookingTail;
-  },): string {
-    if (!booking.isTemporal()) return `on ${String(booking.date,)}`;
+  private bookingTailText(
+    booking: Pick<
+      MaterialBooking,
+      "isTemporal" | "date" | "tail"
+    >,
+  ): string {
+    const dateText = (instant: Instant,): string =>
+      formatTemporal(
+        instantToZonedDateTime(instant, this.project.timezone,),
+        "%Y-%m-%d",
+      );
+    if (!booking.isTemporal()) {
+      return `on ${dateText(booking.tail.intervals[0]!.start,)}`;
+    }
     const { modifier, intervals, } = booking.tail;
     if (modifier === "onstart" && intervals.length === 1) {
-      return `on ${String(intervals[0]!.start,)}`;
+      return `on ${dateText(intervals[0]!.start,)}`;
     }
     const parts = intervals.map((iv,) =>
-      iv.end.toSeconds() - iv.start.toSeconds() <= 86400
-        ? String(iv.start,)
-        : `${iv.start.toString()} - ${iv.end.toString()}`
+      durationTotal(iv.duration(), "seconds",) <= 86400
+        ? dateText(iv.start,)
+        : `${dateText(iv.start,)} - ${dateText(iv.end,)}`
     );
     return `${modifier} ${parts.join(", ",)}`;
   }
@@ -821,10 +855,7 @@ export class TjpExportRE extends ReportBase {
     ) {
       return;
     }
-    const iv = new TimeInterval(
-      this.a("start",) as never,
-      this.a("end",) as never,
-    );
+    const iv = this.reportWindow();
     for (const scenarioIdx of this.scenarioList()) {
       const byTask = new Map<Task, Map<Resource, Booking>>();
       this.bookings.set(scenarioIdx, byTask,);
@@ -887,10 +918,7 @@ export class TjpExportRE extends ReportBase {
     indent: number,
     scenarioIdx: number,
   ): void {
-    const iv = new TimeInterval(
-      this.a("start",) as never,
-      this.a("end",) as never,
-    );
+    const iv = this.reportWindow();
     const bookings = resource.getBookings(scenarioIdx, iv, false,) as Booking[];
     for (const booking of bookings) {
       if (!this.taskList.includes(booking.task,)) continue;

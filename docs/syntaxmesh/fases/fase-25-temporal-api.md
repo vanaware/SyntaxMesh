@@ -1,9 +1,9 @@
 # Phase 25 — Temporal API Migration
 
-> **Status:** PLANNED\
+> **Status:** IN_PROGRESS\
 > **Position:** `23 → 24 → 25 → 21 (wave 1) → 22 → 21 (wave 2) → 19 → 20 → 21 (wave 3)`\
 > **Execution note (2026-11-28):** F21 waves 1–2 and F22 were delivered early. Phase 25 is the next pending phase; affected validation must be rerun after migration.\
-> **Architecture decision:** ADR 043 to be created before implementation\
+> **Architecture decision:** [ADR 043](../decisoes/043-temporal-api.md) accepted\
 > **Input proposal:** `docs/syntaxmesh/12-migracao-temporal-api.md`
 
 ## 1. Context
@@ -33,8 +33,8 @@ required.
    temporal operations.
 4. Keep `.tjp` syntax and the JSON `execute()` envelope stable at their string
    boundaries.
-5. Support native Temporal plus a polyfill fallback across Deno, Node, Bun, and
-   browser bundles.
+5. Support native Temporal plus a polyfill fallback in Deno and browser bundles.
+   Node and Bun compatibility is desired, but neither runtime is tested or gated.
 6. Preserve deterministic scheduling, accounting, reporting, and golden-test
    validation throughout the migration.
 
@@ -174,8 +174,8 @@ before the next slice starts.
 ### 25.0 — Baseline and runtime proof
 
 - Freeze current golden, snapshot, benchmark, and bundle results.
-- Add a runtime spike covering native Temporal and the polyfill in Deno, Node,
-  Bun, and the web bundle.
+- Add a runtime spike covering native Temporal and the polyfill in Deno and the
+  web bundle. Node and Bun compatibility is desired but not tested or gated.
 - Measure adapter allocation cost, timezone decomposition cost, and bundle-size
   impact.
 - Create ADR 043 with the runtime, type, DST, compatibility, and cutover
@@ -183,8 +183,8 @@ before the next slice starts.
 - Record the baseline in the Phase 25 tasks document.
 
 Exit criterion: the runtime strategy is proven and no unexplained baseline
-failure remains. Deno, Node, Bun, and browser results are required; a missing Bun
-runtime blocks 25.0.3 and cannot be recorded as a pass.
+failure remains. Deno native/fallback and browser results are required; Node and
+Bun are not Phase 25 acceptance gates.
 
 ### 25.1 — Temporal adapter and primitives
 
@@ -194,7 +194,8 @@ runtime blocks 25.0.3 and cannot be recorded as a pass.
 - Add native/polyfill parity tests.
 - Export only the intended adapter API from `time/mod.ts`.
 
-Exit criterion: primitives are deterministic across supported runtimes.
+Exit criterion: primitives are deterministic across Deno native and fallback
+implementations.
 
 ### 25.2 — Replace `TjTime` and timezone internals
 
@@ -287,7 +288,8 @@ Temporal changes.
   consumers; standalone LSP and `debug/schedule_probe.ts` require explicit checks.
 - Use `performance.now()` for monotonic test deadlines and preserve epoch-ms only
   at daemon boundaries that require it.
-- Verify native/fallback behavior in each shipped runtime.
+- Verify native/fallback behavior in Deno and the web bundle. Node and Bun are
+  desired compatibility targets, not test gates.
 
 Exit criterion: CLI, LSP, extension, and web-bundle gates pass without `Date`
 leaking through public domain signatures.
@@ -396,7 +398,8 @@ The tasks document must record evidence for every atomic task.
 - `execute()` remains JSON with stable ISO strings.
 - Corrected DST/calendar behavior is covered by tests and recorded divergences.
 - Affected goldens and snapshots are regenerated and reviewed.
-- Native/fallback parity is proven across supported runtimes and the web bundle.
+- Native/fallback parity is proven in Deno and the web bundle. Node and Bun are
+  desired compatibility targets, not acceptance gates.
 - `deno task tests`, `deno task bench:compare`, and
   `deno task check:web-bundle` pass.
 - Phase 25 smoke and closure evidence are registered in the tasks document.

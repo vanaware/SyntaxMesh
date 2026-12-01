@@ -16,17 +16,22 @@
  *
  * @see docs/syntaxmesh/fases/fase-11-logical-gaps-tarefas.md §11.G.H.2
  */
-import { assert, } from "@std/assert";
+import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
 import { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
-import { checkInvariants, isoDate, } from "../helpers/scheduler-invariants.ts";
+import {
+  checkInvariants,
+  isoDate,
+  schedulerInputDate,
+} from "../helpers/scheduler-invariants.ts";
 import type { Project, } from "../../src/model/project.ts";
+import type { TaskScenario, } from "../../src/model/task-scenario.ts";
 
 /** Mulberry32 — PRNG determinística, 32-bit state. */
 function mulberry32(seed: number,): () => number {
@@ -76,8 +81,8 @@ function generateProject(seed: number,): { project: Project; spec: GenSpec } {
   const month = 1 + Math.floor(rng() * 5,); // 1..5
   project.set(
     "start",
-    TjTime.fromString(
-      `2026-${String(month,).padStart(2, "0",)}-01`,
+    temporal.ZonedDateTime.from(
+      `2026-${String(month,).padStart(2, "0",)}-01T00:00:00Z[UTC]`,
     ),
   );
   const devResources: Resource[] = [];
@@ -106,10 +111,12 @@ function generateProject(seed: number,): { project: Project; spec: GenSpec } {
   // Start explícito na primeira task para dar um anchor.
   tasks[0]!.setForScenario(
     "start",
-    TjTime.fromString(
-      `2026-${String(month,).padStart(2, "0",)}-${
-        String(startDay,).padStart(2, "0",)
-      }`,
+    schedulerInputDate(
+      temporal.ZonedDateTime.from(
+        `2026-${String(month,).padStart(2, "0",)}-${
+          String(startDay,).padStart(2, "0",)
+        }T00:00:00Z[UTC]`,
+      ),
     ),
     0,
   );
@@ -127,10 +134,6 @@ function generateProject(seed: number,): { project: Project; spec: GenSpec } {
 }
 
 describe("H.2 — fuzz determinístico do scheduler (seed=42, N=20)", () => {
-  const prevTz = Deno.env.get("TZ",);
-  Deno.env.set("TZ", "UTC",);
-  TjTime.setTimeZone("UTC",);
-
   it("20 projetos pseudo-aleatórios satisfazem todas as invariantes", () => {
     const failures: string[] = [];
     for (let k = 0; k < 20; k++) {
@@ -149,6 +152,12 @@ describe("H.2 — fuzz determinístico do scheduler (seed=42, N=20)", () => {
         );
         continue;
       }
+      assertEquals(project.timezone, "UTC", `seed=${seed}: timezone`,);
+      assertEquals(
+        project.now.toString(),
+        "2026-01-01T00:00:00Z",
+        `seed=${seed}: now`,
+      );
       try {
         const ok = project.schedule();
         assert(ok, `seed=${seed}: schedule() devolveu false`,);
@@ -166,10 +175,11 @@ describe("H.2 — fuzz determinístico do scheduler (seed=42, N=20)", () => {
         );
       }
       // sanity: ao menos uma task agendada com start != null
-      const anyScheduled = project.tasks.toArray().some((n,) =>
-        Boolean(n.getForScenario("scheduled", 0,),) &&
-        isoDate(n.getForScenario("start", 0,),)
-      );
+      const anyScheduled = project.tasks.toArray().some((n,) => {
+        const task = n as Task;
+        return Boolean(task.getForScenario("scheduled", 0,),) &&
+          isoDate((task.scenarioData(0,) as TaskScenario).start,);
+      },);
       assert(anyScheduled, `seed=${seed}: nenhuma task agendada`,);
     }
     assert(
@@ -178,8 +188,4 @@ describe("H.2 — fuzz determinístico do scheduler (seed=42, N=20)", () => {
         failures.join("\n",),
     );
   });
-
-  // Restaura TZ.
-  if (prevTz === undefined) Deno.env.delete("TZ",);
-  else Deno.env.set("TZ", prevTz,);
 });

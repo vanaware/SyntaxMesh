@@ -19,7 +19,10 @@ import { Report, } from "../../src/model/report.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import type { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { ReportTable, } from "../../src/reports/report-table.ts";
@@ -30,8 +33,11 @@ import type { ReportTableColumn, } from "../../src/reports/report-table-column.t
 import { ReportTableCell, } from "../../src/reports/report-table-cell.ts";
 import { GanttChart, } from "../../src/gantt/gantt-chart.ts";
 import type { GanttLine, } from "../../src/gantt/gantt-line.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
+const Z = (s: string,) =>
+  instantToZonedDateTime(parseTjDate(s, "UTC",).toInstant(), "UTC",);
 
 /** Subclasse que expõe a tabela intermediária. */
 class TestTaskListRE extends TaskListRE {
@@ -108,9 +114,9 @@ describe("Integração Gantt ↔ TableReport (15.12)", () => {
   /** Projeto de 28 dias em janeiro de 2027 (período do chart). */
   function setupProject(): void {
     project = createTestProject();
-    project.set("start", D("2027-01-01",),);
-    project.set("end", D("2027-01-29",),);
-    project.set("now", D("2027-01-04",),);
+    project.set("start", Z("2027-01-01",),);
+    project.set("end", Z("2027-01-29",),);
+    project.set("now", parseTjDate("2027-01-04", "UTC",).toInstant(),);
   }
 
   /** Relatório de tarefas/recursos com as colunas pedidas. */
@@ -144,7 +150,6 @@ describe("Integração Gantt ↔ TableReport (15.12)", () => {
 
   beforeEach(() => {
     restores.length = 0;
-    TjTime.setTimeZone("UTC",);
     setupProject();
   },);
 

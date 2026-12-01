@@ -24,7 +24,7 @@ import { PropertyList, } from "../model/property-list.ts";
 import type { Query, } from "../query/query.ts";
 import type { LogicalExpression, } from "../logic/logical-expression.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import type { RichTextIntermediate, } from "../richtext/rich-text-intermediate.ts";
 import { RichText, } from "../richtext/rich-text.ts";
 import { MarkdownFactory, } from "../markdown/factory.ts";
@@ -79,6 +79,19 @@ export abstract class ReportBase {
    */
   a(attribute: string,): unknown {
     return this.report.get(attribute,);
+  }
+
+  /**
+   * The report's temporal window (`start`/`end`) as absolute instants,
+   * normalized through the single report-boundary adapter so callers never
+   * depend on the legacy epoch-second facade type (25.6.3).
+   */
+  protected reportWindow(): TimeInterval {
+    return new TimeInterval(
+      queryDateFromLegacy(this.a("start",), this.project.timezone,)!
+        .toInstant(),
+      queryDateFromLegacy(this.a("end",), this.project.timezone,)!.toInstant(),
+    );
   }
 
   /**
@@ -153,12 +166,9 @@ export abstract class ReportBase {
 
     if (resource) {
       const scenarios = (this.a("scenarios",) as number[]) ?? [];
+      const iv = this.reportWindow();
       list.deleteIf((task,) => {
         for (const scenarioIdx of scenarios) {
-          const iv = new TimeInterval(
-            this.a("start",) as TjTime,
-            this.a("end",) as TjTime,
-          );
           if (hasResourceAllocated(task, scenarioIdx, iv, resource,)) {
             return false;
           }
@@ -205,10 +215,7 @@ export abstract class ReportBase {
     }
 
     if (task) {
-      const iv = new TimeInterval(
-        this.a("start",) as TjTime,
-        this.a("end",) as TjTime,
-      );
+      const iv = this.reportWindow();
       const scenarios = (this.a("scenarios",) as number[]) ?? [];
       list.deleteIf((resource,) => {
         for (const scenarioIdx of scenarios) {

@@ -16,7 +16,12 @@
  * @see docs/taskjuggler/lib/taskjuggler/TjpSyntaxRules.rb
  */
 import { Report, } from "../../model/report.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
+import type { TimeInterval, } from "../../time/time-interval.ts";
 import { RealFormat, } from "../../format/real-format.ts";
 import { JournalEntry, } from "../../model/journal.ts";
 import type { EntryFormat, } from "../../model/journal.ts";
@@ -32,12 +37,21 @@ import {
   tableColumnCalculated,
   tableColumnScenarioSpecific,
 } from "../../reports/table-report-attributes.ts";
+import { queryDateFromLegacy, } from "../../query/query-date-format.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
 import { rule, } from "./helpers.ts";
 
 /** Current property of the parser, certainly a `Report` in this block. */
 const asProp = (parser: ProjectFileParser,): Report =>
   parser.property as Report;
+
+/** Normalizes an inherited report bound to a canonical zoned value (25.7.4). */
+const reportBound = (
+  value: unknown,
+  timeZone: string,
+): ZonedDateTime | null => {
+  return queryDateFromLegacy(value, timeZone,);
+};
 
 /**
  * Column titles exclusive to `materialreport` (14C.1.5). They are not project
@@ -667,11 +681,20 @@ export function registerReportRules(p: ProjectFileParser,): void {
   rule(p, "reportEnd", () => {
     p.pattern(["_end", "!date",], function (this: ProjectFileParser,): unknown {
       const prop = asProp(this,);
-      const end = this.val[1] as TjTime;
-      if (end.compareTo(prop.get("start",) as TjTime,) < 0) {
+      const end = this.val[1] as ZonedDateTime;
+      const start = reportBound(prop.get("start",), this.project!.timezone,);
+      // 25.7.4: o bound herdado é canônico (`ZonedDateTime`); comparamos por
+      // instante e renderizamos a data no formatador canônico `%Y-%m-%d`.
+      if (
+        start &&
+        end.toInstant().epochMilliseconds <
+          start.toInstant().epochMilliseconds
+      ) {
         this.error(
           "report_end",
-          `End date must be before start date ${String(prop.get("start",),)}`,
+          `End date must be before start date ${
+            formatTemporal(start, "%Y-%m-%d",)
+          }`,
           this.sourceFileInfo[1] ?? null,
         );
       }
@@ -686,11 +709,20 @@ export function registerReportRules(p: ProjectFileParser,): void {
       this: ProjectFileParser,
     ): unknown {
       const prop = asProp(this,);
-      const start = this.val[1] as TjTime;
-      if (start.compareTo(prop.get("end",) as TjTime,) > 0) {
+      const start = this.val[1] as ZonedDateTime;
+      const end = reportBound(prop.get("end",), this.project!.timezone,);
+      // 25.7.4: o bound herdado é canônico (`ZonedDateTime`); comparamos por
+      // instante e renderizamos a data no formatador canônico `%Y-%m-%d`.
+      if (
+        end &&
+        start.toInstant().epochMilliseconds >
+          end.toInstant().epochMilliseconds
+      ) {
         this.error(
           "report_start",
-          `Start date must be before end date ${String(prop.get("end",),)}`,
+          `Start date must be before end date ${
+            formatTemporal(end, "%Y-%m-%d",)
+          }`,
           this.sourceFileInfo[1] ?? null,
         );
       }
@@ -703,10 +735,16 @@ export function registerReportRules(p: ProjectFileParser,): void {
     p.pattern(["_period", "!interval",], function (
       this: ProjectFileParser,
     ): unknown {
-      const interval = this.val[1] as { start: TjTime; end: TjTime } | null;
+      const interval = this.val[1] as TimeInterval | null;
       if (!interval) return null;
-      asProp(this,).set("start", interval.start,);
-      asProp(this,).set("end", interval.end,);
+      asProp(this,).set(
+        "start",
+        instantToZonedDateTime(interval.start, this.project!.timezone,),
+      );
+      asProp(this,).set(
+        "end",
+        instantToZonedDateTime(interval.end, this.project!.timezone,),
+      );
       return null;
     },);
   },);
@@ -2133,7 +2171,7 @@ export function registerReportRules(p: ProjectFileParser,): void {
     ): unknown {
       this.journalEntry = new JournalEntry(
         this.project!.journal,
-        this.sheetEnd as TjTime,
+        this.sheetEnd as ZonedDateTime,
         String(this.val[2],),
         this.property,
         this.sourceFileInfo[0] ?? null,
@@ -2313,7 +2351,7 @@ export function registerReportRules(p: ProjectFileParser,): void {
     );
 
     p.pattern(["_end", "!date",], function (this: ProjectFileParser,): unknown {
-      col(this,).end = this.val[1] as TjTime;
+      col(this,).end = this.val[1] as ZonedDateTime;
       return null;
     },);
 
@@ -2361,10 +2399,16 @@ export function registerReportRules(p: ProjectFileParser,): void {
     p.pattern(["_period", "!interval",], function (
       this: ProjectFileParser,
     ): unknown {
-      const interval = this.val[1] as { start: TjTime; end: TjTime } | null;
+      const interval = this.val[1] as TimeInterval | null;
       if (!interval) return null;
-      col(this,).start = interval.start;
-      col(this,).end = interval.end;
+      col(this,).start = instantToZonedDateTime(
+        interval.start,
+        this.project!.timezone,
+      );
+      col(this,).end = instantToZonedDateTime(
+        interval.end,
+        this.project!.timezone,
+      );
       return null;
     },);
 
@@ -2378,7 +2422,7 @@ export function registerReportRules(p: ProjectFileParser,): void {
     p.pattern(["_start", "!date",], function (
       this: ProjectFileParser,
     ): unknown {
-      col(this,).start = this.val[1] as TjTime;
+      col(this,).start = this.val[1] as ZonedDateTime;
       return null;
     },);
 

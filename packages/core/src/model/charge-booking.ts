@@ -1,7 +1,13 @@
 import type { Task, } from "./task.ts";
 import type { Resource, } from "./resource.ts";
 import type { Material, } from "./material.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  type PlainDate,
+  toInstant,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import {
   isTemporalTail,
   legacyTail,
@@ -47,12 +53,14 @@ export class ChargeBooking {
   /** Amount in the project currency; negative means a reversal. */
   readonly amount: number;
   /**
-   * Anchor of the booking: start of the first interval (the date in
-   * `on <date>`).
+   * Anchor of the booking: the calendar date in `on <date>` (the first
+   * interval start reduced to a project-timezone `PlainDate`).
    */
-  readonly date: TjTime;
+  readonly date: PlainDate;
   /** Period + modifier (wave D3): a legacy tail when only the date exists. */
   readonly tail: BookingTail;
+  /** Project timezone retained at the temporary legacy booking boundary. */
+  private readonly timeZone: string;
   /** Optional free text identifying the expense (Extra Addendum §12.3). */
   readonly description: string | null;
 
@@ -75,7 +83,7 @@ export class ChargeBooking {
     owner: Resource | Material | null,
     taskRef: string | null,
     amount: number,
-    date: TjTime,
+    date: ZonedDateTime | Instant,
     task: Task | null = null,
     description: string | null = null,
     tail?: BookingTail,
@@ -86,8 +94,15 @@ export class ChargeBooking {
     this.owner = owner;
     this.taskRef = taskRef;
     this.amount = amount;
-    this.tail = tail ?? legacyTail(date,);
-    this.date = this.tail.intervals[0]!.start;
+    this.timeZone = task?.project.timezone ?? owner?.project.timezone ?? "UTC";
+    this.tail = tail ?? legacyTail(
+      instantToZonedDateTime(toInstant(date,), this.timeZone,).toPlainDate(),
+      this.timeZone,
+    );
+    this.date = instantToZonedDateTime(
+      this.tail.intervals[0]!.start,
+      this.timeZone,
+    ).toPlainDate();
     this.task = task;
     this.description = description;
   }
@@ -97,7 +112,7 @@ export class ChargeBooking {
    * (wave D3).
    */
   isTemporal(): boolean {
-    return isTemporalTail(this.tail,);
+    return isTemporalTail(this.tail, this.timeZone,);
   }
 
   /**
@@ -110,8 +125,23 @@ export class ChargeBooking {
    * @param start Period start, or `null` for the full amount.
    * @param end Period end, or `null` for the full amount.
    */
-  amountInPeriod(start: TjTime | null, end: TjTime | null,): number {
-    return valueInPeriod(this.amount, this.tail, start, end,);
+  amountInPeriod(
+    start: ZonedDateTime | Instant | null,
+    end: ZonedDateTime | Instant | null,
+  ): number {
+    const startDate = start === null
+      ? null
+      : instantToZonedDateTime(toInstant(start,), this.timeZone,).toPlainDate();
+    const endDate = end === null
+      ? null
+      : instantToZonedDateTime(toInstant(end,), this.timeZone,).toPlainDate();
+    return valueInPeriod(
+      this.amount,
+      this.tail,
+      startDate,
+      endDate,
+      this.timeZone,
+    );
   }
 
   /**

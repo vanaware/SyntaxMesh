@@ -22,13 +22,17 @@ import { Task, } from "../../src/model/task.ts";
 import { Charge, } from "../../src/finance/charge.ts";
 import { ExtendedCharge, } from "../../src/model/extended-charge.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { type DistributionContext, } from "../../src/accounting/distribution.ts";
 
 const TOL = 1e-9;
 
-function day(y: number, m: number, d: number,): TjTime {
-  return TjTime.fromDate(new Date(Date.UTC(y, m - 1, d,),),);
+function day(y: number, m: number, d: number,): ZonedDateTime {
+  return temporal.ZonedDateTime.from(
+    `${y}-${String(m,).padStart(2, "0",)}-${
+      String(d,).padStart(2, "0",)
+    }T00:00:00Z[UTC]`,
+  );
 }
 function durationCtx(): DistributionContext {
   return {
@@ -42,8 +46,8 @@ function durationCtx(): DistributionContext {
 function schedTask(
   project: ReturnType<typeof createTestProject>,
   id: string,
-  from: TjTime,
-  to: TjTime,
+  from: ZonedDateTime,
+  to: ZonedDateTime,
 ): Task {
   // `Charge.turnover()` (tj3) e `ExtendedCharge.turnover()` lêem apenas os
   // atributos de cenário `start`/`end` — não é preciso tocar em campos
@@ -60,7 +64,10 @@ describe("C2.12 Paridade tj3 ↔ ExtendedCharge em modo duration", () => {
   // Tarefa [Mon 05/01, Fri 09/01] UTC 00:00 → tj3: 4 dias elapsed; SM: 5 dias
   // inclusive. Ver divergência documentada em known-divergences.json.
   const task = schedTask(project, "t1", day(2026, 1, 5,), day(2026, 1, 9,),);
-  const fullPeriod = new TimeInterval(day(2026, 1, 1,), day(2026, 1, 31,),);
+  const fullPeriod = new TimeInterval(
+    day(2026, 1, 1,).toInstant(),
+    day(2026, 1, 31,).toInstant(),
+  );
 
   it("onstart: SM == tj3 onStart (mesma condição contains)", () => {
     const tj3 = new Charge(500, "onStart", task, 0,);
@@ -116,7 +123,10 @@ describe("C2.12 Paridade tj3 ↔ ExtendedCharge em modo duration", () => {
     const tj3 = new Charge(500, "onEnd", task, 0,);
     const sm = new ExtendedCharge(500, "onend",);
     sm.attach(task, 0, durationCtx(),);
-    const julho = new TimeInterval(day(2026, 7, 1,), day(2026, 7, 31,),);
+    const julho = new TimeInterval(
+      day(2026, 7, 1,).toInstant(),
+      day(2026, 7, 31,).toInstant(),
+    );
     assertAlmostEquals(sm.turnover(julho,), tj3.turnover(julho,), TOL,);
     assert(sm.turnover(julho,) === 0,);
   });
@@ -129,7 +139,13 @@ describe("C2.12 divergências registradas em known-divergences.json", () => {
       const url = new URL("./known-divergences.json", import.meta.url,);
       const raw = JSON.parse(Deno.readTextFileSync(url,),) as {
         version: string;
-        divergences: Array<{ id: string }>;
+        divergences: Array<{
+          id: string;
+          input: unknown;
+          old: unknown;
+          new: unknown;
+          rationale: string;
+        }>;
       };
       assert(raw.version, "version present",);
       const ids = raw.divergences.map((d,) => d.id);
@@ -138,6 +154,12 @@ describe("C2.12 divergências registradas em known-divergences.json", () => {
       assert(ids.includes("permonth_extension",),);
       assert(ids.includes("perhour_working_vs_elapsed",),);
       assert(ids.includes("length_mode_task_only",),); // 26.27.1 (timebasis length)
+      for (const divergence of raw.divergences) {
+        assert(divergence.input !== undefined, `${divergence.id}: input`,);
+        assert(divergence.old !== undefined, `${divergence.id}: old`,);
+        assert(divergence.new !== undefined, `${divergence.id}: new`,);
+        assert(divergence.rationale, `${divergence.id}: rationale`,);
+      }
     },
   );
 });

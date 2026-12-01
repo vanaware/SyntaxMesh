@@ -8,9 +8,14 @@ import { type PropertyLike, } from "../../model/property-like.ts";
 import { type AttributeContainer, } from "../attribute-container.ts";
 import { type AttributeDefinition, } from "../attribute-definition.ts";
 import { AttributeBase, } from "../attribute-base.ts";
+import { type WorkingHours, } from "../../calendar/working-hours.ts";
+import { type PlainTime, temporal, } from "../../time/temporal.ts";
 
-interface WorkingHoursValue {
-  getWorkingHours: ((day: number,) => [number, number,][]) | undefined;
+const END_OF_DAY = temporal.PlainTime.from("23:59:59.999999999",);
+
+function workingTimeToS(time: PlainTime,): string {
+  if (temporal.PlainTime.compare(time, END_OF_DAY,) === 0) return "24:00";
+  return `${time.hour}:${time.minute === 0 ? "00" : time.minute}`;
 }
 
 /**
@@ -18,7 +23,7 @@ interface WorkingHoursValue {
  *
  * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:WorkingHoursAttribute
  */
-export class WorkingHoursAttribute extends AttributeBase<unknown> {
+export class WorkingHoursAttribute extends AttributeBase<WorkingHours> {
   /**
    * Attribute type ID for WorkingHoursAttribute.
    */
@@ -34,8 +39,7 @@ export class WorkingHoursAttribute extends AttributeBase<unknown> {
     let str = "";
     for (let day = 0; day < 7; day++) {
       str += `workinghours ${dayNames[day]} `;
-      const whs =
-        (this.get() as WorkingHoursValue | null)?.getWorkingHours?.(day,) ?? [];
+      const whs = this.get()?.getWorkingHours(day,) ?? [];
       if (whs.length === 0) {
         str += "off";
         if (day < 6) str += "\n";
@@ -48,13 +52,7 @@ export class WorkingHoursAttribute extends AttributeBase<unknown> {
         } else {
           str += ", ";
         }
-        const startH = Math.floor(iv[0] / 3600,);
-        const startM = Math.floor((iv[0] % 3600) / 60,);
-        const endH = Math.floor(iv[1] / 3600,);
-        const endM = Math.floor((iv[1] % 3600) / 60,);
-        str += `${startH}:${startM === 0 ? "00" : startM} - ${endH}:${
-          endM === 0 ? "00" : endM
-        }`;
+        str += `${workingTimeToS(iv[0],)} - ${workingTimeToS(iv[1],)}`;
       }
       if (day < 6) str += "\n";
     }
@@ -70,8 +68,7 @@ export class WorkingHoursAttribute extends AttributeBase<unknown> {
     const dayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat",];
     let str = "";
     for (let day = 0; day < 7; day++) {
-      const whs =
-        (this.get() as WorkingHoursValue | null)?.getWorkingHours?.(day,) ?? [];
+      const whs = this.get()?.getWorkingHours(day,) ?? [];
       if (whs.length === 0) continue;
       if (str.length > 0) str += "\n";
       str += `${dayNames[day]} `;
@@ -82,13 +79,7 @@ export class WorkingHoursAttribute extends AttributeBase<unknown> {
         } else {
           str += ", ";
         }
-        const startH = Math.floor(iv[0] / 3600,);
-        const startM = Math.floor((iv[0] % 3600) / 60,);
-        const endH = Math.floor(iv[1] / 3600,);
-        const endM = Math.floor((iv[1] % 3600) / 60,);
-        str += `${startH}:${startM === 0 ? "00" : startM} - ${endH}:${
-          endM === 0 ? "00" : endM
-        }`;
+        str += `${workingTimeToS(iv[0],)} - ${workingTimeToS(iv[1],)}`;
       }
     }
     return str;

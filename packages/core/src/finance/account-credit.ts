@@ -1,4 +1,4 @@
-import { TjTime, } from "../time/tj-time.ts";
+import { type PlainDate, } from "../time/temporal.ts";
 
 /**
  * Credit booked directly against an account, without going through a task.
@@ -8,7 +8,7 @@ import { TjTime, } from "../time/tj-time.ts";
  */
 export class AccountCredit {
   /** Date the credit is booked on. */
-  readonly date: TjTime;
+  readonly date: PlainDate;
   /** Free-text description shown in the reports. */
   readonly description: string;
   /** Monetary amount of the credit. */
@@ -21,7 +21,7 @@ export class AccountCredit {
    * @param description Free-text description of the credit.
    * @param amount Monetary amount of the credit.
    */
-  constructor(date: TjTime, description: string, amount: number,) {
+  constructor(date: PlainDate, description: string, amount: number,) {
     this.date = date;
     this.description = description;
     this.amount = amount;

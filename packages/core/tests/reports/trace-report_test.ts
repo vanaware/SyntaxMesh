@@ -17,7 +17,11 @@ import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Account, } from "../../src/model/account.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  formatTemporal,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import {
   TraceReport,
@@ -26,6 +30,7 @@ import {
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 function column(id: string, title: string,): TableColumnDefinition {
   return new TableColumnDefinition(id, title,);
@@ -39,8 +44,8 @@ describe("TraceReport (14.20.2)", () => {
     project = createTestProject(1,);
     report = new Report(project, "trace1", "trace1", null,);
     report.typeSpec = ReportType.TraceReport;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     report.set("sortTasks", [],);
     report.set("sortResources", [],);
@@ -68,7 +73,10 @@ describe("TraceReport (14.20.2)", () => {
     assertEquals(table[0], ["Date",],);
     // apenas 1 linha (cabeçalho) + 1 linha da data atual
     assertEquals(table.length, 2,);
-    assertEquals((table[1]![0] as TjTime).to_s("%Y-%m-%d",), "2026-01-01",);
+    assertEquals(
+      formatTemporal(table[1]![0] as ZonedDateTime, "%Y-%m-%d",),
+      "2026-01-01",
+    );
   });
 
   it("expande títulos de colunas 1:1 com as três listas (14.20.2.2)", () => {
@@ -103,7 +111,7 @@ describe("TraceReport (14.20.2)", () => {
   // --------------------------------------------------------------
   it("reaproveita tabela anterior quando headers são idênticos (14.20.2.3)", () => {
     // Tabela prévia só com 'Date' e uma linha antiga (2025-06-15).
-    const old = TjTime.fromString("2025-06-15",).to_s("%Y-%m-%d",);
+    const old = "2025-06-15";
     const previous: TraceTable = [["Date",], [old, "42",],];
     const tr = newTrace(previous,);
     tr.generateIntermediateFormat();
@@ -114,11 +122,11 @@ describe("TraceReport (14.20.2)", () => {
     // 3 linhas: header + 2025-06-15 antiga + 2026-01-01 atual.
     assertEquals(table.length, 3,);
     // A linha 2025 permanece com o valor '42' na coluna 0? Não — coluna 0 é
-    // Date (TjTime). '42' estava em coluna 1 (descontinuada).
+    // Date (ZonedDateTime). '42' estava em coluna 1 (descontinuada).
     const older = table.find(
       (l,) =>
-        l[0] instanceof TjTime &&
-        (l[0] as TjTime).to_s("%Y-%m-%d",) === "2025-06-15",
+        l[0] instanceof temporal.ZonedDateTime &&
+        formatTemporal(l[0] as ZonedDateTime, "%Y-%m-%d",) === "2025-06-15",
     )!;
     assert(older, "linha antiga preservada",);
     // Coluna descontinuada foi movida para o fim e mantém o '42'.
@@ -144,13 +152,16 @@ describe("TraceReport (14.20.2)", () => {
   });
 
   it("não duplica quando a data atual já existia na tabela anterior (14.20.2.5)", () => {
-    const today = TjTime.fromString("2026-01-01",).to_s("%Y-%m-%d",);
+    const today = "2026-01-01";
     const prev: TraceTable = [["Date",], [today,],];
     const tr = newTrace(prev,);
     tr.generateIntermediateFormat();
     const table = tr.getTable()!;
     assertEquals(table.length, 2, "apenas header + linha única da data atual",);
-    assertEquals((table[1]![0] as TjTime).to_s("%Y-%m-%d",), "2026-01-01",);
+    assertEquals(
+      formatTemporal(table[1]![0] as ZonedDateTime, "%Y-%m-%d",),
+      "2026-01-01",
+    );
   });
 
   it("adiciona linha com a data atual quando não existia (14.20.2.5)", () => {
@@ -158,7 +169,10 @@ describe("TraceReport (14.20.2)", () => {
     tr.generateIntermediateFormat();
     const table = tr.getTable()!;
     assertEquals(table.length, 2,);
-    assert(table[1]![0] instanceof TjTime, "célula Date é TjTime",);
+    assert(
+      table[1]![0] instanceof temporal.ZonedDateTime,
+      "célula Date é ZonedDateTime",
+    );
   });
 
   // --------------------------------------------------------------
@@ -176,7 +190,7 @@ describe("TraceReport (14.20.2)", () => {
     // Header sempre primeiro.
     assertEquals(table[0]![0], "Date",);
     const dates = table.slice(1,).map(
-      (l,) => (l[0] as TjTime).to_s("%Y-%m-%d",),
+      (l,) => formatTemporal(l[0] as ZonedDateTime, "%Y-%m-%d",),
     );
     assertEquals(dates, ["2025-01-01", "2026-01-01", "2026-06-01",],);
   });
@@ -194,7 +208,7 @@ describe("TraceReport (14.20.2)", () => {
   // --------------------------------------------------------------
   // 14.20.2.8 — to_csv
   // --------------------------------------------------------------
-  it("to_csv converte TjTime → 'YYYY-MM-DD' (14.20.2.8)", () => {
+  it("to_csv converte ZonedDateTime → 'YYYY-MM-DD' (14.20.2.8)", () => {
     const tr = newTrace();
     tr.generateIntermediateFormat();
     const csv = tr.to_csv();

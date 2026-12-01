@@ -3,9 +3,10 @@
  * table.
  *
  * Faithful port of `docs/taskjuggler/lib/taskjuggler/reports/ChartPlotter.rb`.
- * Receives the `[['Date', ...labels], [TjTime, v1, v2, ...], ...]` table (the
- * `TraceReport`), transposes it into columns, validates the types (dates in the
- * first column; Y columns all `number` **or** all `TjTime`), computes the
+ * Receives the `[['Date', ...labels], [ZonedDateTime, v1, v2, ...], ...]`
+ * table (the `TraceReport`), transposes it into columns, validates the types
+ * (dates in the first column; Y columns all `number` **or** all
+ * `ZonedDateTime`), computes the
  * geometry and draws grid + series + legend over a {@link Painter} (17.15: the
  * minimal `PainterMin` of phase 14.22 was replaced by the real Painter from
  * `src/painter/`).
@@ -26,7 +27,16 @@ import { Color, } from "./painter/color.ts";
 import { Group, } from "./painter/group.ts";
 import type { Point, } from "./painter/points.ts";
 import { Painter, } from "./painter/painter.ts";
-import { TjTime, } from "./time/tj-time.ts";
+import {
+  formatTemporal,
+  temporal,
+  zonedAddSeconds,
+  type ZonedDateTime,
+  zonedDayStart,
+  zonedGreaterThan,
+  zonedLessThan,
+  zonedSecondsDiff,
+} from "./time/temporal.ts";
 
 const DAY_SECONDS = 60 * 60 * 24;
 
@@ -34,7 +44,7 @@ const DAY_SECONDS = 60 * 60 * 24;
 export class ChartPlotterError extends Error {}
 
 /** Value of a Y cell: a date, a number, or missing. */
-export type CellValue = TjTime | number | null | undefined;
+export type CellValue = ZonedDateTime | number | null | undefined;
 
 /**
  * Font metric estimate (minimal replacement for `Painter::FontMetrics`).
@@ -77,12 +87,12 @@ export class ChartPlotter {
 
   private labels: string[] = [];
   private yData: CellValue[][] = [];
-  private xData: TjTime[] | null = null;
+  private xData: ZonedDateTime[] | null = null;
   private dataType: "date" | "number" | null = null;
-  private xMinDate: TjTime | null = null;
-  private xMaxDate: TjTime | null = null;
-  private yMinDate: TjTime | null = null;
-  private yMaxDate: TjTime | null = null;
+  private xMinDate: ZonedDateTime | null = null;
+  private xMaxDate: ZonedDateTime | null = null;
+  private yMinDate: ZonedDateTime | null = null;
+  private yMaxDate: ZonedDateTime | null = null;
   private yMinVal: number | null = null;
   private yMaxVal: number | null = null;
 
@@ -132,7 +142,7 @@ export class ChartPlotter {
    *
    * @returns The dates of the first column, or `null` before analysis.
    */
-  getXData(): readonly TjTime[] | null {
+  getXData(): readonly ZonedDateTime[] | null {
     return this.xData;
   }
   /**
@@ -148,7 +158,7 @@ export class ChartPlotter {
    *
    * @returns The minimum and maximum date, or `null` for an empty range.
    */
-  getXRange(): [TjTime | null, TjTime | null,] {
+  getXRange(): [ZonedDateTime | null, ZonedDateTime | null,] {
     return [this.xMinDate, this.xMaxDate,];
   }
   /**
@@ -232,11 +242,13 @@ export class ChartPlotter {
    * @param date Position along the X axis.
    * @returns The corresponding canvas X.
    */
-  xDate2c(date: TjTime,): number {
-    const xMin = this.xMinDate as TjTime;
-    const xMax = this.xMaxDate as TjTime;
+  xDate2c(date: ZonedDateTime,): number {
+    const xMin = this.xMinDate as ZonedDateTime;
+    const xMax = this.xMaxDate as ZonedDateTime;
     const px = this.width - (this.leftMargin + this.rightMargin);
-    return this.x2c((date.diff(xMin,) * px) / xMax.diff(xMin,),);
+    return this.x2c(
+      (zonedSecondsDiff(date, xMin,) * px) / zonedSecondsDiff(xMax, xMin,),
+    );
   }
   /**
    * Converts a date to a canvas Y coordinate.
@@ -244,11 +256,13 @@ export class ChartPlotter {
    * @param date Position along the Y axis.
    * @returns The corresponding canvas Y.
    */
-  yDate2c(date: TjTime,): number {
-    const yMin = this.yMinDate as TjTime;
-    const yMax = this.yMaxDate as TjTime;
+  yDate2c(date: ZonedDateTime,): number {
+    const yMin = this.yMinDate as ZonedDateTime;
+    const yMax = this.yMaxDate as ZonedDateTime;
     const px = this.height - (this.topMargin + this.bottomMargin);
-    return this.y2c((date.diff(yMin,) * px) / yMax.diff(yMin,),);
+    return this.y2c(
+      (zonedSecondsDiff(date, yMin,) * px) / zonedSecondsDiff(yMax, yMin,),
+    );
   }
   /**
    * Converts a numeric value to a canvas Y coordinate.
@@ -285,7 +299,7 @@ export class ChartPlotter {
       ri += 1;
     }
 
-    // First column: the 'Date' header followed by TjTime dates.
+    // First column: the 'Date' header followed by ZonedDateTime dates.
     let sawHeader = false;
     let line = 1;
     for (const date of columns[0] as unknown[]) {
@@ -297,16 +311,16 @@ export class ChartPlotter {
         }
         sawHeader = true;
       } else {
-        if (!(date instanceof TjTime)) {
+        if (!(date instanceof temporal.ZonedDateTime)) {
           this.error(
             `First colum (${date}) of line ${line} must be all dates`,
           );
         }
-        const d = date as TjTime;
-        if (this.xMinDate === null || d.lessThan(this.xMinDate,)) {
+        const d = date as ZonedDateTime;
+        if (this.xMinDate === null || zonedLessThan(d, this.xMinDate,)) {
           this.xMinDate = d;
         }
-        if (this.xMaxDate === null || d.greaterThan(this.xMaxDate,)) {
+        if (this.xMaxDate === null || zonedGreaterThan(d, this.xMaxDate,)) {
           this.xMaxDate = d;
         }
       }
@@ -317,7 +331,7 @@ export class ChartPlotter {
       this.error("First column does not contain valid dates.",);
     }
 
-    this.xData = (columns[0] as unknown[]).slice(1,) as TjTime[];
+    this.xData = (columns[0] as unknown[]).slice(1,) as ZonedDateTime[];
 
     // Remaining columns: validate type consistency and accumulate min/max.
     for (let colIdx = 1; colIdx < columns.length; colIdx++) {
@@ -325,7 +339,7 @@ export class ChartPlotter {
       let badCol = false;
       for (const cell of col.slice(1,)) {
         if (cell === null || cell === undefined || cell === "") continue;
-        if (cell instanceof TjTime) {
+        if (cell instanceof temporal.ZonedDateTime) {
           if (this.dataType && this.dataType !== "date") {
             this.error(
               `Column ${colIdx} contains non-date (${cell}). The columns ` +
@@ -335,11 +349,11 @@ export class ChartPlotter {
             break;
           }
           this.dataType = "date";
-          const d = cell as TjTime;
-          if (this.yMinDate === null || d.lessThan(this.yMinDate,)) {
+          const d = cell as ZonedDateTime;
+          if (this.yMinDate === null || zonedLessThan(d, this.yMinDate,)) {
             this.yMinDate = d;
           }
-          if (this.yMaxDate === null || d.greaterThan(this.yMaxDate,)) {
+          if (this.yMaxDate === null || zonedGreaterThan(d, this.yMaxDate,)) {
             this.yMaxDate = d;
           }
         } else if (typeof cell === "number") {
@@ -393,17 +407,23 @@ export class ChartPlotter {
     );
     if (this.noYLabels > 10) this.noYLabels = 10;
 
-    this.xMinDate = (this.xMinDate as TjTime).midnight();
+    const xMin = zonedDayStart(this.xMinDate as ZonedDateTime,);
+    this.xMinDate = xMin;
     const minIntervalX = DAY_SECONDS * this.noXLabels;
-    if ((this.xMaxDate as TjTime).diff(this.xMinDate,) < minIntervalX) {
-      this.xMaxDate = this.xMinDate.addSeconds(minIntervalX,);
+    if (
+      zonedSecondsDiff(this.xMaxDate as ZonedDateTime, xMin,) < minIntervalX
+    ) {
+      this.xMaxDate = zonedAddSeconds(xMin, minIntervalX,);
     }
 
     if (this.dataType === "date") {
-      this.yMinDate = (this.yMinDate as TjTime).midnight();
+      const yMin = zonedDayStart(this.yMinDate as ZonedDateTime,);
+      this.yMinDate = yMin;
       const minIntervalY = DAY_SECONDS * this.noYLabels;
-      if ((this.yMaxDate as TjTime).diff(this.yMinDate,) < minIntervalY) {
-        this.yMaxDate = this.yMinDate.addSeconds(minIntervalY,);
+      if (
+        zonedSecondsDiff(this.yMaxDate as ZonedDateTime, yMin,) < minIntervalY
+      ) {
+        this.yMaxDate = zonedAddSeconds(yMin, minIntervalY,);
       }
     } else if (this.dataType === "number") {
       if (this.yMinVal === this.yMaxVal) this.yMinVal = 0;
@@ -423,10 +443,10 @@ export class ChartPlotter {
    * @param painter Group that receives the labels.
    */
   private xLabels(painter: Group,): void {
-    const xMin = this.xMinDate as TjTime;
-    const xMax = this.xMaxDate as TjTime;
-    const labelInterval = xMax.diff(xMin,) / this.noXLabels;
-    let date = xMin.addSeconds(labelInterval / 2,);
+    const xMin = this.xMinDate as ZonedDateTime;
+    const xMax = this.xMaxDate as ZonedDateTime;
+    const labelInterval = zonedSecondsDiff(xMax, xMin,) / this.noXLabels;
+    let date = zonedAddSeconds(xMin, labelInterval / 2,);
     painter.group(
       {
         font_family: "LiberationSans, Arial",
@@ -441,11 +461,11 @@ export class ChartPlotter {
           gp.text(
             x - this.dateLabelWidth / 2,
             this.y2c(-5 - this.labelHeight,),
-            date.to_s("%Y-%m-%d",),
+            formatTemporal(date, "%Y-%m-%d",),
             { stroke_width: 0, },
           );
           gp.line(x, this.y2c(0,), x, this.y2c(-4,),);
-          date = date.addSeconds(labelInterval,);
+          date = zonedAddSeconds(date, labelInterval,);
         }
       },
     );
@@ -460,10 +480,10 @@ export class ChartPlotter {
   private yLabels(painter: Group,): void {
     if (this.dataType === "date") {
       if (!(this.yMinDate && this.yMaxDate)) return;
-      const yMin = this.yMinDate as TjTime;
-      const yMax = this.yMaxDate as TjTime;
-      const labelInterval = yMax.diff(yMin,) / this.noYLabels;
-      let date = yMin.addSeconds(labelInterval / 2,);
+      const yMin = this.yMinDate as ZonedDateTime;
+      const yMax = this.yMaxDate as ZonedDateTime;
+      const labelInterval = zonedSecondsDiff(yMax, yMin,) / this.noYLabels;
+      let date = zonedAddSeconds(yMin, labelInterval / 2,);
       painter.group(
         {
           font_family: "LiberationSans, Arial",
@@ -475,11 +495,16 @@ export class ChartPlotter {
         (gp,) => {
           for (let i = 0; i < this.noYLabels; i++) {
             const y = this.yDate2c(date,);
-            gp.text(0, y + this.labelHeight / 2 - 2, date.to_s("%Y-%m-%d",), {
-              stroke_width: 0,
-            },);
+            gp.text(
+              0,
+              y + this.labelHeight / 2 - 2,
+              formatTemporal(date, "%Y-%m-%d",),
+              {
+                stroke_width: 0,
+              },
+            );
             gp.line(this.x2c(-4,), y, this.width - this.rightMargin, y,);
-            date = date.addSeconds(labelInterval,);
+            date = zonedAddSeconds(date, labelInterval,);
           }
         },
       );
@@ -566,7 +591,7 @@ export class ChartPlotter {
     color: Color,
   ): void {
     const values = this.yData[ci] as CellValue[];
-    const xData = this.xData as TjTime[];
+    const xData = this.xData as ZonedDateTime[];
     painter.group(
       { stroke_width: 3, stroke: color, fill: color, },
       (p,) => {
@@ -576,7 +601,7 @@ export class ChartPlotter {
           const v = values[i];
           if (v === null || v === undefined) continue;
           const xc = this.xDate2c(xData[i]!,);
-          const yc = v instanceof TjTime
+          const yc = v instanceof temporal.ZonedDateTime
             ? this.yDate2c(v,)
             : this.yNum2c(v as number,);
           if (lastY !== null && lastY !== undefined) {

@@ -1,3 +1,5 @@
+import { temporal, } from "./time/temporal.ts";
+
 /** Optional terminal capabilities used by progress output. */
 export interface LogRuntime {
   /** Whether progress output should be emitted. */
@@ -121,7 +123,10 @@ export class Log {
   }
 
   private static formatMessage(message: string,): string {
-    const timestamp = new Date().toISOString();
+    // Wall-clock stamp rendered from the canonical `Instant`. `Instant#toString`
+    // is always UTC (`…Z`), so the line is host-timezone-free, and the Temporal
+    // adapter is the single clock the core reads (no `new Date()`).
+    const timestamp = temporal.Now.instant().toString();
     return `[${timestamp}] ${message}`;
   }
 }

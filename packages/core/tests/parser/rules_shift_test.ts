@@ -12,6 +12,7 @@ import type { Project, } from "../../src/model/project.ts";
 import { Shift, } from "../../src/model/shift.ts";
 import { Leave, } from "../../src/model/leave.ts";
 import { WorkingHours, } from "../../src/calendar/working-hours.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { parseProject, PROJECT_HEADER, } from "./parse-helper.ts";
 
 /** Pega o Project resultante (lança se o parse não produziu um). */
@@ -55,6 +56,41 @@ describe("rule_shiftScenarioAttributes (10.12.3.2)", () => {
     );
     const wh = p.shift("w",)!.getForScenario("workinghours", 0,);
     assert(wh instanceof WorkingHours, "workinghours instalada",);
+    const monday = wh.getWorkingHours(1,)[0]!;
+    assertEquals(monday[0] instanceof temporal.PlainTime, true,);
+    assertEquals(monday[1] instanceof temporal.PlainTime, true,);
+    assertEquals(
+      temporal.PlainTime.compare(monday[0], temporal.PlainTime.from("09:00",),),
+      0,
+    );
+    assertEquals(
+      temporal.PlainTime.compare(monday[1], temporal.PlainTime.from("17:00",),),
+      0,
+    );
+  });
+
+  it("workinghours 24:00 usa o limite final do dia como PlainTime", () => {
+    const p = project(
+      parseProject(
+        PROJECT_HEADER +
+          'shift w "W" {\nworkinghours mon 0:00 - 24:00\n}\n',
+      ),
+    );
+    const wh = p.shift("w",)!.getForScenario("workinghours", 0,);
+    assert(wh instanceof WorkingHours, "workinghours instalada",);
+    const monday = wh.getWorkingHours(1,)[0]!;
+    assertEquals(
+      temporal.PlainTime.compare(monday[0], temporal.PlainTime.from("00:00",),),
+      0,
+    );
+    assertEquals(
+      temporal.PlainTime.compare(
+        monday[1],
+        temporal.PlainTime.from("23:59:59.999999999",),
+      ),
+      0,
+    );
+    assertEquals(wh.weeklyWorkingHours(), 56,);
   });
 
   it("replace liga o modo de substituição de leaves", () => {

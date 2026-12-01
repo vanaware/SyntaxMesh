@@ -16,6 +16,8 @@
  * @see docs/taskjuggler/lib/taskjuggler/deep_copy.rb
  */
 
+import { temporal, } from "../time/temporal.ts";
+
 /**
  * Generic deep copy of any value.
  *
@@ -35,8 +37,16 @@ function deepCloneInner<T,>(
   if (value === null || value === undefined || typeof value !== "object") {
     return value;
   }
-  // Date and RegExp are immutable in our usage (Ruby: frozen → self).
-  if (value instanceof Date || value instanceof RegExp) {
+  // RegExp and Temporal values are immutable in our usage. Temporal
+  // objects carry internal slots, so prototype-preserving copies are invalid.
+  if (
+    value instanceof RegExp ||
+    value instanceof temporal.Instant ||
+    value instanceof temporal.ZonedDateTime ||
+    value instanceof temporal.PlainDate ||
+    value instanceof temporal.PlainDateTime ||
+    value instanceof temporal.PlainTime || value instanceof temporal.Duration
+  ) {
     return value;
   }
 
@@ -96,11 +106,8 @@ function deepCloneInner<T,>(
     return (value as unknown as { deep_clone(): T }).deep_clone();
   }
 
-  // TjTime and RealFormat — return the reference (no deep copy)
-  if (
-    value.constructor?.name === "TjTime" ||
-    value.constructor?.name === "RealFormat"
-  ) {
+  // RealFormat — return the reference (no deep copy)
+  if (value.constructor?.name === "RealFormat") {
     return value;
   }
 

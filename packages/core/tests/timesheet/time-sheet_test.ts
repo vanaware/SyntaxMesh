@@ -11,7 +11,6 @@ import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
 import type { Resource, } from "../../src/model/resource.ts";
 import { Percent, } from "../../src/time/percent.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { TimeSheet, } from "../../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../../src/timesheet/time-sheet-record.ts";
@@ -25,6 +24,7 @@ import {
   TS_PROJECT,
   type TsFixture,
 } from "./fixture.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 const JAN = "2026-01-01";
 
@@ -36,7 +36,7 @@ function janSheet(f: TsFixture, resource?: Resource,): TimeSheet {
 function okStatus(f: TsFixture,): JournalEntry {
   return new JournalEntry(
     f.project.journal,
-    TjTime.fromString("2026-01-31",),
+    parseTjDate("2026-01-31", "UTC",),
     "Progresso normal",
     f.effortTask,
   );
@@ -212,8 +212,12 @@ describe("TimeSheet — deltas e conversões (18.3.11–18.3.18)", () => {
   it("totalNetWorkingSlots soma alocados e livres", () => {
     const f = buildFixture();
     const ts = janSheet(f,);
-    const startIdx = f.project.dateToIdx(ts.interval.start,);
-    const endIdx = f.project.dateToIdx(ts.interval.end,);
+    const startIdx = f.project.dateToIdx(
+      ts.interval.start,
+    );
+    const endIdx = f.project.dateToIdx(
+      ts.interval.end,
+    );
     const scenario = f.dev.scenarioData(0,);
     assertEquals(
       ts.totalNetWorkingSlots(),

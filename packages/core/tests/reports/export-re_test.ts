@@ -11,12 +11,12 @@ import { assert, assertEquals, } from "@std/assert";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { ExportRE, } from "../../src/reports/export-re.ts";
 import { TjpExportRE, } from "../../src/reports/tjp-export-re.ts";
 import { MspXmlRE, } from "../../src/reports/msp-xml-re.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("ExportRE (14.18.1)", () => {
   let project: Project;
@@ -25,8 +25,8 @@ describe("ExportRE (14.18.1)", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     report = new Report(project, "ex", "export.tji", null,);
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     project.reportContexts.push(new ReportContext(project, report,),);
   },);

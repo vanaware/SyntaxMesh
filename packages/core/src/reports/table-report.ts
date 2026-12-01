@@ -25,7 +25,22 @@ import type { PropertyList, } from "../model/property-list.ts";
 import type { PropertySet, } from "../model/property-set.ts";
 import { AttributeType, } from "../attributes/attribute-type.ts";
 import { Query, } from "../query/query.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
+import {
+  formatTemporal,
+  zonedAddSeconds,
+  type ZonedDateTime,
+  zonedDayStart,
+  zonedGreaterThan,
+  zonedLessThan,
+  zonedMonthStart,
+  zonedQuarterStart,
+  zonedSecondsDiff,
+  zonedStep,
+  zonedToStr,
+  zonedWeekStart,
+  zonedYearStart,
+} from "../time/temporal.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
 import { RichText, } from "../richtext/rich-text.ts";
 import type { RichTextIntermediate, } from "../richtext/rich-text-intermediate.ts";
@@ -47,12 +62,13 @@ import type { TableColumnDefinition, } from "./table-column-definition.ts";
 import { TableReportColumn, } from "./table-report-column.ts";
 import { GanttChart, } from "../gantt/gantt-chart.ts";
 import { GanttLine, } from "../gantt/gantt-line.ts";
+import { legacyJournalQuery, } from "../model/journal.ts";
 
 /** Column alignment (subset of `CellAlignment` used by the tables). */
 type ColumnAlign = "left" | "right";
 
-/** Callback advancing a `TjTime` to the next column interval. */
-type SameTimeNext = (t: TjTime,) => TjTime;
+/** Callback advancing a canonical date to the next column interval. */
+type SameTimeNext = (t: ZonedDateTime,) => ZonedDateTime;
 
 /**
  * Base class of the tabular reports (`taskreport`, `resourcereport`,
@@ -408,23 +424,26 @@ export abstract class TableReport extends ReportBase {
     let doNotAdjustStart = false;
     let doNotAdjustEnd = false;
 
-    let rStart: TjTime | null;
-    let rEnd: TjTime | null;
+    let rStart: ZonedDateTime | null;
+    let rEnd: ZonedDateTime | null;
+    const tz = this.project.timezone;
     if (columnDef.start) {
-      rStart = columnDef.start;
+      rStart = queryDateFromLegacy(columnDef.start, tz,);
       doNotAdjustStart = true;
     } else {
-      rStart = this.a("start",) as TjTime;
-      if (rStart !== (this.project.get("start",) as TjTime)) {
+      const reportStart = this.a("start",);
+      rStart = queryDateFromLegacy(reportStart, tz,);
+      if (reportStart !== this.project.start) {
         doNotAdjustStart = true;
       }
     }
     if (columnDef.end) {
-      rEnd = columnDef.end;
+      rEnd = queryDateFromLegacy(columnDef.end, tz,);
       doNotAdjustEnd = true;
     } else {
-      rEnd = this.a("end",) as TjTime;
-      if (rEnd !== (this.project.get("end",) as TjTime)) doNotAdjustEnd = true;
+      const reportEnd = this.a("end",);
+      rEnd = queryDateFromLegacy(reportEnd, tz,);
+      if (reportEnd !== this.project.end) doNotAdjustEnd = true;
     }
     const origStart = rStart;
     const origEnd = rEnd;
@@ -442,18 +461,18 @@ export abstract class TableReport extends ReportBase {
     rEnd = null;
     for (const scenarioIdx of scenarios) {
       for (const task of tasks) {
-        const s = (this.scenarioTime(task, "start", scenarioIdx,) ??
-          this.project.get("start",)) as TjTime;
-        if (rStart === null || s.compareTo(rStart,) < 0) rStart = s;
-        const e = (this.scenarioTime(task, "end", scenarioIdx,) ??
-          this.project.get("end",)) as TjTime;
-        if (rEnd === null || e.compareTo(rEnd,) > 0) rEnd = e;
+        const s = this.scenarioTime(task, "start", scenarioIdx,) ??
+          this.project.start!;
+        if (rStart === null || zonedLessThan(s, rStart,)) rStart = s;
+        const e = this.scenarioTime(task, "end", scenarioIdx,) ??
+          this.project.end!;
+        if (rEnd === null || zonedGreaterThan(e, rEnd,)) rEnd = e;
       }
     }
     if (!rStart || !rEnd) return;
 
     let margin = 0;
-    let minWidth = rEnd.diff(rStart,) + 1;
+    let minWidth = zonedSecondsDiff(rEnd, rStart,) + 1;
     const mwMap: Record<string, [number, number, number,]> = {
       hour: [60 * 60, 18, 2,],
       day: [60 * 60 * 24, 18, 2,],
@@ -485,19 +504,21 @@ export abstract class TableReport extends ReportBase {
     }
 
     if (!(doNotAdjustStart && doNotAdjustEnd)) {
-      if (minWidth > (rEnd.diff(rStart,) + 1)) {
-        // RUBY-COMPAT-FIX: in Ruby `TjTime - TjTime` returns a **Float**
+      if (minWidth > (zonedSecondsDiff(rEnd, rStart,) + 1)) {
+        // RUBY-COMPAT-FIX: in Ruby `LegacyTime - LegacyTime` returns a **Float**
         // (`Time#-`), so this margin carries .5s when the remainder is odd and
         // the chart period is shifted by half a second (which `to_i` truncates
         // down). With integer division the left edge came out 1s larger than
-        // tj3's and every pixel position slid along with it.
-        margin = (minWidth - (rEnd.diff(rStart,) + 1)) / 2;
+        // tj3's and every pixel position slid along with it. `zonedAddSeconds`
+        // keeps the fraction at millisecond granularity and `zonedSecondsDiff`
+        // preserves it, so the shifted pixels match.
+        margin = (minWidth - (zonedSecondsDiff(rEnd, rStart,) + 1)) / 2;
       }
-      rStart = rStart.addSeconds(-margin,);
-      rEnd = rEnd.addSeconds(margin,);
+      rStart = zonedAddSeconds(rStart, -margin,);
+      rEnd = zonedAddSeconds(rEnd, margin,);
       if (doNotAdjustStart) rStart = origStart!;
       if (doNotAdjustEnd) rEnd = origEnd!;
-      if (rStart.compareTo(rEnd,) >= 0) {
+      if (zonedSecondsDiff(rStart, rEnd,) >= 0) {
         rStart = origStart;
         rEnd = origEnd;
       }
@@ -517,13 +538,13 @@ export abstract class TableReport extends ReportBase {
         // For the `chart` column the header carries a `GanttChart`. The heights
         // are adjusted so the chart lines match the table lines.
         const gantt = new GanttChart(
-          this.a("now",) as TjTime,
+          queryDateFromLegacy(this.a("now",), this.project.timezone,)!,
           this.a("weekStartsMonday",) as boolean,
           columnDef,
           // Ruby passes `self` (the report), not `@table`: it is where `legend`
           // for the `GanttLine` comes from.
           this,
-          this.a("markdate",) as TjTime | null,
+          queryDateFromLegacy(this.a("markdate",), this.project.timezone,),
         );
         gantt.generateByScale(rStart, rEnd, columnDef.scale,);
         // The header has 2 lines separated by a 1px border.
@@ -541,9 +562,9 @@ export abstract class TableReport extends ReportBase {
       case "hourly":
         this.genCalChartHeader(
           columnDef,
-          rStart.midnight(),
+          zonedDayStart(rStart,),
           rEnd,
-          (t,) => t.sameTimeNextHour(),
+          (t,) => zonedStep(t, "hour",),
           "%A %Y-%m-%d",
           "%H",
         );
@@ -551,9 +572,9 @@ export abstract class TableReport extends ReportBase {
       case "daily":
         this.genCalChartHeader(
           columnDef,
-          rStart.midnight(),
+          zonedDayStart(rStart,),
           rEnd,
-          (t,) => t.sameTimeNextDay(),
+          (t,) => zonedStep(t, "day",),
           "%b %Y",
           "%d",
         );
@@ -561,9 +582,12 @@ export abstract class TableReport extends ReportBase {
       case "weekly":
         this.genCalChartHeader(
           columnDef,
-          rStart.beginOfWeek(this.a("weekStartsMonday",) as boolean,),
+          zonedWeekStart(
+            rStart,
+            this.a("weekStartsMonday",) as boolean,
+          ),
           rEnd,
-          (t,) => t.sameTimeNextWeek(),
+          (t,) => zonedStep(t, "week",),
           "%b %Y",
           "%d",
         );
@@ -571,9 +595,9 @@ export abstract class TableReport extends ReportBase {
       case "monthly":
         this.genCalChartHeader(
           columnDef,
-          rStart.beginOfMonth(),
+          zonedMonthStart(rStart,),
           rEnd,
-          (t,) => t.sameTimeNextMonth(),
+          (t,) => zonedStep(t, "month",),
           "%Y",
           "%b",
         );
@@ -581,9 +605,9 @@ export abstract class TableReport extends ReportBase {
       case "quarterly":
         this.genCalChartHeader(
           columnDef,
-          rStart.beginOfQuarter(),
+          zonedQuarterStart(rStart,),
           rEnd,
-          (t,) => t.sameTimeNextQuarter(),
+          (t,) => zonedStep(t, "quarter",),
           "%Y",
           "Q%Q",
         );
@@ -591,9 +615,9 @@ export abstract class TableReport extends ReportBase {
       case "yearly":
         this.genCalChartHeader(
           columnDef,
-          rStart.beginOfYear(),
+          zonedYearStart(rStart,),
           rEnd,
-          (t,) => t.sameTimeNextYear(),
+          (t,) => zonedStep(t, "year",),
           null,
           "%Y",
         );
@@ -794,8 +818,8 @@ export abstract class TableReport extends ReportBase {
   /** Header of the calendar columns (hourly..yearly) in a ColumnTable. */
   private genCalChartHeader(
     columnDef: TableColumnDefinition,
-    t: TjTime,
-    rEnd: TjTime,
+    t: ZonedDateTime,
+    rEnd: ZonedDateTime,
     sameTimeNext: SameTimeNext,
     timeformat1: string | null,
     timeformat2: string | null,
@@ -814,18 +838,22 @@ export abstract class TableReport extends ReportBase {
     tableColumn.cell2.hidden = true;
     table.viewWidth = columnDef.width !== null ? columnDef.width : 450;
 
-    while (t.compareTo(rEnd,) < 0) {
+    while (zonedLessThan(t, rEnd,)) {
       let cellsInInterval = 0;
-      const currentInterval = timeformat1 ? t.to_s(timeformat1,) : null;
+      const currentInterval = timeformat1
+        ? formatTemporal(t, timeformat1,)
+        : null;
       let firstColumn: ReportTableColumn | null = null;
       while (
-        t.compareTo(rEnd,) < 0 &&
-        (timeformat1 === null || t.to_s(timeformat1,) === currentInterval)
+        zonedLessThan(t, rEnd,) &&
+        (timeformat1 === null ||
+          formatTemporal(t, timeformat1,) === currentInterval)
       ) {
         const nextT = sameTimeNext(t,);
-        const iv = new TimeInterval(t, nextT,);
+        const iv = new TimeInterval(t.toInstant(), nextT.toInstant(),);
         const column = new ReportTableColumn(table, null, "",);
-        column.cell1.data = t.to_s(
+        column.cell1.data = zonedToStr(
+          t,
           this.a("timeFormat",) as string | undefined,
         );
         if (firstColumn === null) {
@@ -834,11 +862,15 @@ export abstract class TableReport extends ReportBase {
         } else {
           column.cell1.hidden = true;
         }
-        column.cell2.text = t.to_s(timeformat2 ?? undefined,);
+        column.cell2.text = zonedToStr(t, timeformat2 ?? undefined,);
         // ~7 pixels per character, minimum of 28 for a tidy look.
         const width = 8 + 7 * (column.cell2.text as string).length;
         column.cell2.width = width <= 28 ? 28 : width;
-        if (!this.project.hasWorkingTime(this.project.dateToIdx(iv.start,),)) {
+        if (
+          !this.project.hasWorkingTime(
+            this.project.dateToIdx(iv.start,),
+          )
+        ) {
           column.cell2.category = "tabhead_offduty";
         }
         cellsInInterval += 1;
@@ -856,12 +888,18 @@ export abstract class TableReport extends ReportBase {
   ): boolean {
     const q = query.dup();
     q.attributeId = columnDef.id;
-    q.start = this.columns.get(columnDef,)?.start ?? null;
-    q.end = this.columns.get(columnDef,)?.end ?? null;
+    q.start = queryDateFromLegacy(
+      this.columns.get(columnDef,)?.start ?? null,
+      this.project.timezone,
+    );
+    q.end = queryDateFromLegacy(
+      this.columns.get(columnDef,)?.end ?? null,
+      this.project.timezone,
+    );
     q.listType = columnDef.listType;
     q.listItem = columnDef.listItem as string | null;
 
-    let start: TjTime;
+    let start: ZonedDateTime;
     let sameTimeNext: SameTimeNext;
     switch (columnDef.id) {
       case "chart": {
@@ -894,28 +932,31 @@ export abstract class TableReport extends ReportBase {
         return true;
       }
       case "hourly":
-        start = q.start!.midnight();
-        sameTimeNext = (t,) => t.sameTimeNextHour();
+        start = zonedDayStart(q.start!,);
+        sameTimeNext = (t,) => zonedStep(t, "hour",);
         break;
       case "daily":
-        start = q.start!.midnight();
-        sameTimeNext = (t,) => t.sameTimeNextDay();
+        start = zonedDayStart(q.start!,);
+        sameTimeNext = (t,) => zonedStep(t, "day",);
         break;
       case "weekly":
-        start = q.start!.beginOfWeek(this.a("weekStartsMonday",) as boolean,);
-        sameTimeNext = (t,) => t.sameTimeNextWeek();
+        start = zonedWeekStart(
+          q.start!,
+          this.a("weekStartsMonday",) as boolean,
+        );
+        sameTimeNext = (t,) => zonedStep(t, "week",);
         break;
       case "monthly":
-        start = q.start!.beginOfMonth();
-        sameTimeNext = (t,) => t.sameTimeNextMonth();
+        start = zonedMonthStart(q.start!,);
+        sameTimeNext = (t,) => zonedStep(t, "month",);
         break;
       case "quarterly":
-        start = q.start!.beginOfQuarter();
-        sameTimeNext = (t,) => t.sameTimeNextQuarter();
+        start = zonedQuarterStart(q.start!,);
+        sameTimeNext = (t,) => zonedStep(t, "quarter",);
         break;
       case "yearly":
-        start = q.start!.beginOfYear();
-        sameTimeNext = (t,) => t.sameTimeNextYear();
+        start = zonedYearStart(q.start!,);
+        sameTimeNext = (t,) => zonedStep(t, "year",);
         break;
       default:
         if (TableReport.journalColumns.has(columnDef.id,)) {
@@ -1208,23 +1249,23 @@ export abstract class TableReport extends ReportBase {
       const property = query.property;
       const entries = property
         ? journal.currentEntries(
-          query.end ?? null,
+          query.end,
           property,
           0,
-          query.start ?? null,
+          query.start,
           query.hideJournalEntry,
         )
         : [];
       const rti = journal.messagesRti(
         entries,
-        query,
+        legacyJournalQuery(query,),
         columnDef.id === "journalmessages",
       );
       if (rti) cell.text = rti as never;
     } else {
       query.journalMode = (this.a("journalMode",) as string | null) ??
         "journal";
-      journal.to_rti(query,);
+      journal.to_rti(legacyJournalQuery(query,),);
       if (query.rti) cell.text = query.rti as never;
     }
 
@@ -1463,8 +1504,8 @@ export abstract class TableReport extends ReportBase {
     material: Material,
     scIdx: number,
   ): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.allocatedQuantityInPeriod(scIdx, start, end,);
   }
 
@@ -1474,8 +1515,8 @@ export abstract class TableReport extends ReportBase {
    * in 14C.11.10). It delegates to the single source (wave C).
    */
   private materialScheduledCost(material: Material, scIdx: number,): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.scheduledCostInPeriod(scIdx, start, end,);
   }
 
@@ -1484,22 +1525,22 @@ export abstract class TableReport extends ReportBase {
    * 0. It delegates to the single source (wave C).
    */
   private materialActualCost(material: Material, scIdx: number,): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.actualCostInPeriod(scIdx, start, end,);
   }
 
   /** Total cost: `CostEvent`s (planned + actual) > allocations + bookings. */
   private materialTotalCost(material: Material, scIdx: number,): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.totalCostInPeriod(scIdx, start, end,);
   }
 
   /** `stockquantity`: algebraic Σ of the stock quantities in the period. */
   private materialStockQuantity(material: Material, scIdx: number,): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.stockQuantityInPeriod(scIdx, start, end,);
   }
 
@@ -1508,8 +1549,8 @@ export abstract class TableReport extends ReportBase {
    * booking price (booking → material, through `unitPriceFor`).
    */
   private materialStockCost(material: Material, scIdx: number,): number {
-    const start = (this.a("start",) as TjTime | null) ?? null;
-    const end = (this.a("end",) as TjTime | null) ?? null;
+    const start = (this.a("start",) as ZonedDateTime | null) ?? null;
+    const end = (this.a("end",) as ZonedDateTime | null) ?? null;
     return material.stockCostInPeriod(scIdx, start, end,);
   }
 
@@ -1528,17 +1569,17 @@ export abstract class TableReport extends ReportBase {
     query: Query,
     line: ReportTableLine,
     columnDef: TableColumnDefinition,
-    t: TjTime,
+    t: ZonedDateTime,
     sameTimeNext: SameTimeNext,
   ): void {
     const q = query.dup();
     let firstCell: ReportTableCell | null = null;
     const endDate = q.end!;
-    while (t.compareTo(endDate,) < 0) {
+    while (zonedLessThan(t, endDate,)) {
       const nextT = sameTimeNext(t,);
       q.attributeId = "balance";
-      q.start = t;
-      q.end = nextT;
+      q.start = queryDateFromLegacy(t, this.project.timezone,);
+      q.end = queryDateFromLegacy(nextT, this.project.timezone,);
       q.process();
       const cell = this.newCell(q, line,);
       cell.text = q.to_s();
@@ -1558,29 +1599,29 @@ export abstract class TableReport extends ReportBase {
     query: Query,
     line: ReportTableLine,
     columnDef: TableColumnDefinition,
-    t: TjTime,
+    t: ZonedDateTime,
     sameTimeNext: SameTimeNext,
   ): void {
     const task = line.property as Task;
     const taskStart = this.scenarioTime(task, "start", query.scenarioIdx ?? 0,);
     const taskEnd = this.scenarioTime(task, "end", query.scenarioIdx ?? 0,);
     const taskIv = new TimeInterval(
-      (taskStart ?? this.project.get("start",)) as TjTime,
-      (taskEnd ?? this.project.get("end",)) as TjTime,
+      (taskStart ?? this.project.start)!.toInstant(),
+      (taskEnd ?? this.project.end)!.toInstant(),
     );
     const q = query.dup();
     let firstCell: ReportTableCell | null = null;
     const endDate = q.end!;
-    while (t.compareTo(endDate,) < 0) {
+    while (zonedLessThan(t, endDate,)) {
       const nextT = sameTimeNext(t,);
-      const cellIv = new TimeInterval(t, nextT,);
+      const cellIv = new TimeInterval(t.toInstant(), nextT.toInstant(),);
       let cell: ReportTableCell;
       if (columnDef.content === "empty") {
         cell = this.newCell(q, line,);
       } else if (columnDef.content === "load") {
         q.attributeId = "effort";
-        q.start = t;
-        q.end = nextT;
+        q.start = queryDateFromLegacy(t, this.project.timezone,);
+        q.end = queryDateFromLegacy(nextT, this.project.timezone,);
         q.process();
         cell = this.newCell(q, line,);
         if (q.to_num() !== 0) cell.text = q.to_s();
@@ -1594,7 +1635,9 @@ export abstract class TableReport extends ReportBase {
       if (cellIv.overlaps(taskIv,)) {
         cell.category = task.container() ? "calconttask" : "caltask";
       } else if (
-        !this.project.isWorkingTime(this.project.dateToIdx(cellIv.start,),)
+        !this.project.isWorkingTime(
+          this.project.dateToIdx(cellIv.start,),
+        )
       ) {
         cell.category = "offduty";
       } else {
@@ -1617,7 +1660,7 @@ export abstract class TableReport extends ReportBase {
     query: Query,
     line: ReportTableLine,
     columnDef: TableColumnDefinition,
-    t: TjTime,
+    t: ZonedDateTime,
     sameTimeNext: SameTimeNext,
   ): void {
     let task: Task | null = null;
@@ -1631,21 +1674,21 @@ export abstract class TableReport extends ReportBase {
       );
       const taskEnd = this.scenarioTime(task, "end", query.scenarioIdx ?? 0,);
       taskIv = new TimeInterval(
-        (taskStart ?? this.project.get("start",)) as TjTime,
-        (taskEnd ?? this.project.get("end",)) as TjTime,
+        (taskStart ?? this.project.start)!.toInstant(),
+        (taskEnd ?? this.project.end)!.toInstant(),
       );
     }
     const q = query.dup();
     let firstCell: ReportTableCell | null = null;
     const endDate = q.end!;
-    while (t.compareTo(endDate,) < 0) {
+    while (zonedLessThan(t, endDate,)) {
       const cell = this.newCell(q, line,);
       const nextT = sameTimeNext(t,);
-      const cellIv = new TimeInterval(t, nextT,);
+      const cellIv = new TimeInterval(t.toInstant(), nextT.toInstant(),);
       q.scopeProperty = null;
       q.attributeId = "effort";
-      q.startIdx = this.project.dateToIdx(t,);
-      q.endIdx = this.project.dateToIdx(nextT,);
+      q.startIdx = this.project.dateToIdx(t.toInstant(),);
+      q.endIdx = this.project.dateToIdx(nextT.toInstant(),);
       q.process();
       const workLoad = q.to_num() ?? 0;
       let scaledWorkLoad = q.to_s();
@@ -1871,7 +1914,13 @@ export abstract class TableReport extends ReportBase {
     node: Task | Resource | Account,
     id: string,
     scIdx: number,
-  ): TjTime | null {
-    return (node.getForScenario(id, scIdx,) as TjTime | null) ?? null;
+  ): ZonedDateTime | null {
+    // The model stores canonical values but a PlainDate carries no zone, and
+    // the parser may still hand a legacy `LegacyTime` until phase 25.7; the single
+    // adapter normalizes both shapes.
+    return queryDateFromLegacy(
+      node.getForScenario(id, scIdx,),
+      this.project.timezone,
+    );
   }
 }

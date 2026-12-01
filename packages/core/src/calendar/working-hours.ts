@@ -1,26 +1,45 @@
-import { TjArgumentError, TjTime, } from "../time/tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 import { Scoreboard, } from "../time/scoreboard.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
+import { type Instant, type PlainTime, temporal, } from "../time/temporal.ts";
+
+const NANOSECONDS_PER_SECOND = 1_000_000_000n;
+const NANOSECONDS_PER_HOUR = 3_600n * NANOSECONDS_PER_SECOND;
+const END_OF_DAY = temporal.PlainTime.from("23:59:59.999999999",);
+
+function isEndOfDay(time: PlainTime,): boolean {
+  return temporal.PlainTime.compare(time, END_OF_DAY,) === 0;
+}
+
+function plainTimeNanoseconds(time: PlainTime,): bigint {
+  if (isEndOfDay(time,)) return 86_400n * NANOSECONDS_PER_SECOND;
+  return (
+    (BigInt(time.hour,) * 3_600n + BigInt(time.minute,) * 60n +
+        BigInt(time.second,)) * NANOSECONDS_PER_SECOND +
+    BigInt(time.millisecond,) * 1_000_000n +
+    BigInt(time.microsecond,) * 1_000n + BigInt(time.nanosecond,)
+  );
+}
 
 /**
  * Weekly working hours of a resource or of the project.
  *
  * Port of `WorkingHours.rb`. Holds one list of intervals per weekday (index 0 =
- * Sunday .. 6 = Saturday), each interval expressed in seconds from midnight,
+ * Sunday .. 6 = Saturday), each interval expressed as local `PlainTime` values,
  * plus the slot grid used to materialise those intervals into a boolean
  * `Scoreboard`. The scoreboard is built lazily and invalidated whenever the
  * hours or the time zone change.
  */
 export class WorkingHours {
   /**
-   * Working intervals per weekday, in seconds from midnight.
+   * Working intervals per weekday as local half-open time ranges.
    * Index 0 is Sunday; an empty array means the day is off.
    */
-  readonly days: Array<Array<[number, number,]>>;
+  readonly days: Array<Array<[PlainTime, PlainTime,]>>;
   /** First moment covered by the generated scoreboard. */
-  readonly startDate: Date;
+  readonly startDate: Instant;
   /** Last moment covered by the generated scoreboard. */
-  readonly endDate: Date;
+  readonly endDate: Instant;
   /** Length of one scoreboard slot, in seconds. */
   readonly slotDuration: number;
   /** Time zone used to map absolute instants to weekdays, or `null` for UTC. */
@@ -58,8 +77,8 @@ export class WorkingHours {
    */
   constructor(
     arg1?: WorkingHours | number,
-    startDate?: Date,
-    endDate?: Date,
+    startDate?: Instant,
+    endDate?: Instant,
     timeZone?: string,
   ) {
     // @days initialized with 7 empty arrays (default: Sat/Sun off)
@@ -67,9 +86,10 @@ export class WorkingHours {
     // uses a shared empty array reference across all 7 days, causing
     // Category A bug where modifying one day affects all days.
     // This is always fixed regardless of compat.keepRubyBugs.
-    this.days = Array.from({ length: 7, }, () => [],) as Array<
-      Array<[number, number,]>
-    >;
+    this.days = Array.from(
+      { length: 7, },
+      (): Array<[PlainTime, PlainTime,]> => [],
+    );
     this.scoreboard = null;
 
     if (arg1 instanceof WorkingHours) {
@@ -77,7 +97,7 @@ export class WorkingHours {
       const wh = arg1;
       this._timezone = wh.timezone;
       for (let day = 0; day < 7; day++) {
-        const hours: Array<[number, number,]> = [];
+        const hours: Array<[PlainTime, PlainTime,]> = [];
         for (const hrs of wh.days[day] || []) {
           hours.push([hrs[0], hrs[1],],);
         }
@@ -99,13 +119,25 @@ export class WorkingHours {
           "You must supply values for slotDuration, start and end dates",
         );
       }
+      if (!(startDate instanceof temporal.Instant)) {
+        throw new TjArgumentError(
+          `startDate must be an Instant, not a ${typeof startDate}`,
+        );
+      }
+      if (!(endDate instanceof temporal.Instant)) {
+        throw new TjArgumentError(
+          `endDate must be an Instant, not a ${typeof endDate}`,
+        );
+      }
       this.startDate = startDate;
       this.endDate = endDate;
       this.slotDuration = slotDuration;
       this._timezone = timeZone ?? null;
       // Default working hours: Monday to Friday 9am - 5pm
+      const start = temporal.PlainTime.from("09:00",);
+      const end = temporal.PlainTime.from("17:00",);
       for (let day = 1; day <= 5; day++) {
-        this.days[day] = [[9 * 60 * 60, 17 * 60 * 60,],];
+        this.days[day] = [[start, end,],];
       }
     }
   }
@@ -123,13 +155,13 @@ export class WorkingHours {
    * Replaces the working intervals of one weekday.
    *
    * @param dayOfWeek Weekday index (0 = Sunday .. 6 = Saturday).
-   * @param intervals Intervals in seconds from midnight, `[from, to)`.
-   * @throws TjArgumentError When the weekday is out of range, an interval falls
-   * outside a single day or an interval is empty or inverted.
+   * @param intervals Local `PlainTime` intervals, each `[from, to)`.
+   * @throws TjArgumentError When the weekday is out of range, an interval is not
+   * a `PlainTime` range or an interval is empty or inverted.
    */
   setWorkingHours(
     dayOfWeek: number,
-    intervals: Array<[number, number,]>,
+    intervals: Array<[PlainTime, PlainTime,]>,
   ): void {
     // Changing working hours requires scoreboard regeneration
     this.scoreboard = null;
@@ -139,11 +171,14 @@ export class WorkingHours {
     }
     for (const iv of intervals) {
       if (
-        iv[0] < 0 || iv[0] > 24 * 60 * 60 || iv[1] < 0 || iv[1] > 24 * 60 * 60
+        !Array.isArray(iv,) || !(iv[0] instanceof temporal.PlainTime) ||
+        !(iv[1] instanceof temporal.PlainTime)
       ) {
-        throw new TjArgumentError(`Time interval has illegal values`,);
+        throw new TjArgumentError(
+          "Time interval values must be PlainTime instances",
+        );
       }
-      if (iv[0] >= iv[1]) {
+      if (temporal.PlainTime.compare(iv[0], iv[1],) >= 0) {
         throw new TjArgumentError(
           "Interval end time must be larger than start time",
         );
@@ -156,24 +191,29 @@ export class WorkingHours {
    * Reads the working intervals of one weekday.
    *
    * @param dayOfWeek Weekday index (0 = Sunday .. 6 = Saturday).
-   * @returns The intervals in seconds from midnight; empty when the day is off.
+   * @returns The local `PlainTime` intervals; empty when the day is off.
    */
-  getWorkingHours(dayOfWeek: number,): Array<[number, number,]> {
+  getWorkingHours(dayOfWeek: number,): Array<[PlainTime, PlainTime,]> {
     return this.days[dayOfWeek] || [];
   }
 
   /**
    * Tells whether a moment falls inside the working hours.
    *
-   * @param arg Instant to test, as a date or as a scoreboard slot index.
+   * @param arg Instant to test, or a scoreboard slot index.
    * @returns `true` when the moment is on shift.
    */
-  onShift(arg: TjTime | number,): boolean {
+  onShift(arg: Instant | number,): boolean {
     this.initScoreboard();
-    if (arg instanceof TjTime) {
-      return this.scoreboard!.getByDate(arg.toDate(),);
+    if (arg instanceof temporal.Instant) {
+      return this.scoreboard!.getByDate(arg,);
     }
-    return this.scoreboard!.get(arg,);
+    if (typeof arg === "number") {
+      return this.scoreboard!.get(arg,);
+    }
+    throw new TjArgumentError(
+      `arg must be an Instant or a scoreboard slot index, not a ${typeof arg}`,
+    );
   }
 
   /**
@@ -184,8 +224,8 @@ export class WorkingHours {
    */
   timeOff(interval: TimeInterval,): boolean {
     this.initScoreboard();
-    const startIdx = this.scoreboard!.dateToIdx(interval.start.toDate(),);
-    const endIdx = this.scoreboard!.dateToIdx(interval.end.toDate(),);
+    const startIdx = this.scoreboard!.dateToIdx(interval.start,);
+    const endIdx = this.scoreboard!.dateToIdx(interval.end,);
     for (let i = startIdx; i < endIdx; i++) {
       if (this.scoreboard!.get(i,)) {
         return false;
@@ -200,13 +240,13 @@ export class WorkingHours {
    * @returns The total number of working hours per week.
    */
   weeklyWorkingHours(): number {
-    let seconds = 0;
+    let nanoseconds = 0n;
     for (const day of this.days) {
       for (const [from, to,] of day) {
-        seconds += to - from;
+        nanoseconds += plainTimeNanoseconds(to,) - plainTimeNanoseconds(from,);
       }
     }
-    return seconds / (60 * 60);
+    return Number(nanoseconds,) / Number(NANOSECONDS_PER_HOUR,);
   }
 
   /**
@@ -248,8 +288,8 @@ export class WorkingHours {
   equals(other: WorkingHours,): boolean {
     if (
       other === null || this.timezone !== other.timezone ||
-      this.startDate.getTime() !== other.startDate.getTime() ||
-      this.endDate.getTime() !== other.endDate.getTime() ||
+      this.startDate.epochNanoseconds !== other.startDate.epochNanoseconds ||
+      this.endDate.epochNanoseconds !== other.endDate.epochNanoseconds ||
       this.slotDuration !== other.slotDuration
     ) {
       return false;
@@ -260,8 +300,8 @@ export class WorkingHours {
       if (thisDay.length !== otherDay.length) return false;
       for (let i = 0; i < thisDay.length; i++) {
         if (
-          thisDay[i]![0] !== otherDay[i]![0] ||
-          thisDay[i]![1] !== otherDay[i]![1]
+          temporal.PlainTime.compare(thisDay[i]![0], otherDay[i]![0],) !== 0 ||
+          temporal.PlainTime.compare(thisDay[i]![1], otherDay[i]![1],) !== 0
         ) {
           return false;
         }
@@ -271,25 +311,35 @@ export class WorkingHours {
   }
 
   /**
-   * Formats a second-of-day offset as `H:MM`.
+   * Formats a local time using the legacy debug representation.
    *
-   * @param t Offset in seconds from midnight.
-   * @returns The formatted time; `"24:00"` when `t` reaches the end of the day.
+   * @param t Local time to format.
+   * @returns The formatted time; `"24:00"` for the end-of-day boundary.
    */
-  private timeToS(t: number,): string {
-    if (t >= 24 * 60 * 60) return "24:00";
-    return `${Math.floor(t / 3600,)}:${t % 3600}`;
+  private timeToS(t: PlainTime,): string {
+    if (isEndOfDay(t,)) return "24:00";
+    const secondsIntoHour = Number(
+      plainTimeNanoseconds(t,) % NANOSECONDS_PER_HOUR,
+    ) / Number(NANOSECONDS_PER_SECOND,);
+    return `${t.hour}:${secondsIntoHour}`;
   }
 
   /**
    * Builds the on-shift scoreboard when it is missing.
    *
-   * The computation temporarily swaps the global time zone, so weekday and
-   * second-of-day are resolved in the zone configured on this instance.
+   * Weekday and second-of-day are resolved in the explicit time zone configured
+   * on this instance.
    */
   private initScoreboard(): void {
     if (this.scoreboard) {
       return;
+    }
+
+    const tz = this.timezone ?? "UTC";
+    try {
+      temporal.Instant.fromEpochMilliseconds(0,).toZonedDateTimeISO(tz,);
+    } catch (_error) {
+      throw new TjArgumentError(`Illegal time zone ${tz}`,);
     }
 
     this.scoreboard = new Scoreboard<boolean>(
@@ -299,30 +349,25 @@ export class WorkingHours {
       false,
     );
 
-    const tz = this.timezone ?? "UTC";
-    const oldTimezone = TjTime.setTimeZone(tz,);
-
-    let date = this.startDate;
+    let slotIdx = 0;
     this.scoreboard.collect!((slot: boolean,) => {
-      const tjDate = TjTime.fromDate(date,);
-      // One calendar decomposition per slot: wday() + secondsOfDay() would
-      // each format the same instant through Intl.
-      const parts = tjDate.to_a();
-      const weekday = parts[6]!;
-      const secondsOfDay = parts[3]! * 3600 + parts[4]! * 60 + parts[5]!;
+      const date = this.scoreboard!.idxToDate(slotIdx++,);
+      const local = date.toZonedDateTimeISO(tz,);
+      const weekday = local.dayOfWeek % 7;
+      const time = local.toPlainTime();
 
       let result = false;
       const dayHours = this.days[weekday] || [];
       for (const iv of dayHours) {
-        if (iv[0] <= secondsOfDay && secondsOfDay < iv[1]) {
+        if (
+          temporal.PlainTime.compare(iv[0], time,) <= 0 &&
+          temporal.PlainTime.compare(time, iv[1],) < 0
+        ) {
           result = true;
           break;
         }
       }
-      date = new Date(date.getTime() + this.slotDuration * 1000,);
       return result;
     },);
-
-    TjTime.setTimeZone(oldTimezone ?? "UTC",);
   }
 }

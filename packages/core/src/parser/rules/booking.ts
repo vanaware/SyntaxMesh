@@ -34,7 +34,10 @@ import type {
 import type { Material, } from "../../model/material.ts";
 import { Resource, } from "../../model/resource.ts";
 import { Task, } from "../../model/task.ts";
-import type { TjTime, } from "../../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import type { TimeInterval, } from "../../time/time-interval.ts";
 import { rule, } from "./helpers.ts";
 
@@ -117,7 +120,12 @@ export function registerBookingRules(p: ProjectFileParser,): void {
    */
   rule(p, "bookingPeriodTail", () => {
     p.pattern(["_on", "!date",], function (this: ProjectFileParser,): unknown {
-      return legacyTail(this.val[1] as TjTime,);
+      const timeZone = this.project?.timezone ?? "UTC";
+      const date = instantToZonedDateTime(
+        (this.val[1] as ZonedDateTime).toInstant(),
+        timeZone,
+      ).toPlainDate();
+      return legacyTail(date, timeZone,);
     },);
     p.pattern(
       ["!bookingModifierKeyword", "!valIntervals",],

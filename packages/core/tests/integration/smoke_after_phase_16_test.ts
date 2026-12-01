@@ -19,8 +19,9 @@ import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { parseProject, } from "../parser/parse-helper.ts";
 import { Task, } from "../../src/model/task.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
+import { legacyJournalQuery, } from "../../src/model/journal-query-adapter.ts";
 import { Query, } from "../../src/query/query.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { Report, } from "../../src/model/report.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 // Efeito colateral: registra as fábricas de conteúdo de relatório.
@@ -33,8 +34,8 @@ function journalQuery(project: Project, task: Task,): Query {
   return new Query({
     project,
     property: task,
-    start: TjTime.fromString("2026-01-01",),
-    end: TjTime.fromString("2026-12-31",),
+    start: temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",),
+    end: temporal.ZonedDateTime.from("2026-12-31T00:00:00Z[UTC]",),
     scenarioIdx: 0,
     journalMode: "journal",
     journalAttributes: ["alert", "property", "propertyid", "headline", "date",],
@@ -64,7 +65,7 @@ describe("Smoke test after Fase 16 (Apoio)", () => {
 
     const entry = new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-01-10",),
+      temporal.ZonedDateTime.from("2026-01-10T00:00:00Z[UTC]",),
       "Risco identificado",
       task,
     );
@@ -79,9 +80,9 @@ describe("Smoke test after Fase 16 (Apoio)", () => {
     const query = journalQuery(project, task,);
     assertEquals(
       project.journal.alertLevel(
-        TjTime.fromString("2026-01-20",),
+        temporal.ZonedDateTime.from("2026-01-20T00:00:00Z[UTC]",),
         task,
-        query,
+        legacyJournalQuery(query,),
       ),
       2,
     );
@@ -99,7 +100,7 @@ describe("Smoke test after Fase 16 (Apoio)", () => {
     const task = new Task(project, "t1", "Design", null,);
     new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-01-10",),
+      temporal.ZonedDateTime.from("2026-01-10T00:00:00Z[UTC]",),
       "Risco identificado",
       task,
     );

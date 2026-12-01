@@ -44,7 +44,7 @@ import { ReportTableColumn, } from "./report-table-column.ts";
 import { ReportTableCell, } from "./report-table-cell.ts";
 import { ReportTableLine, } from "./report-table-line.ts";
 import type { XMLElementLike, } from "../xml/xml-element-like.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import { registerContentFactory, } from "../model/report-content.ts";
 
 /** Grouping criterion (`groupby`). */
@@ -483,16 +483,19 @@ export class BreakdownReport extends ReportBase {
 
   /** Slot indices of the report period (defaults to the project period). */
   private periodIdx(): [number, number,] {
-    const start = (this.a("start",) ?? this.project.get("start",)) as
-      | TjTime
-      | undefined;
-    const end = (this.a("end",) ?? this.project.get("end",)) as
-      | TjTime
-      | undefined;
+    const tz = this.project.timezone;
+    const start = queryDateFromLegacy(
+      this.a("start",) ?? this.project.get("start",),
+      tz,
+    );
+    const end = queryDateFromLegacy(
+      this.a("end",) ?? this.project.get("end",),
+      tz,
+    );
     if (!start || !end) return [0, 0,];
     return [
-      this.project.dateToIdx(start,),
-      this.project.dateToIdx(end,),
+      this.project.dateToIdx(start.toInstant(),),
+      this.project.dateToIdx(end.toInstant(),),
     ];
   }
 

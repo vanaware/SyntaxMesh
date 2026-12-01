@@ -18,7 +18,7 @@ import { resolve, } from "@std/path";
 import { MessageHandlerInstance, } from "../packages/core/src/message-handler.ts";
 import { ProjectFileParser, } from "../packages/core/src/parser/mod.ts";
 import { DataCache, } from "../packages/core/src/scheduling/data-cache.ts";
-import { TjTime, } from "../packages/core/src/time/tj-time.ts";
+import { temporal, } from "../packages/core/src/time/temporal.ts";
 import type { Project, } from "../packages/core/src/model/project.ts";
 import type { PropertyTreeNode, } from "../packages/core/src/model/property-tree-node.ts";
 import type { Task, } from "../packages/core/src/model/task.ts";
@@ -62,7 +62,10 @@ function listAll(
 }
 
 function dayOf(v: unknown,): string | null {
-  return v instanceof TjTime ? v.toString() : null;
+  // Post-25.7 the scheduler stores canonical `ZonedDateTime` values; the
+  // Temporal native `toString()` (ISO-8601 + offset + zone) is the
+  // diagnostic-friendly dump form, replacing the legacy `LegacyTime#to_s`.
+  return v instanceof temporal.ZonedDateTime ? v.toString() : null;
 }
 
 function probe(tjpPath: string,): ProbeReport {

@@ -1,11 +1,17 @@
 import { Material, } from "./material.ts";
 import { type Task, } from "./task.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import {
   countEligibleDays,
   distributeFractions,
   type DistributionContext,
+  inLeaves,
   type PeriodModifier,
   perPeriod,
 } from "../accounting/distribution.ts";
@@ -114,28 +120,37 @@ export class MaterialAllocation {
   quantityIn(period: TimeInterval,): number {
     if (!this._task || !this._ctx) return 0;
     const scenario = this._task.scenarioData(this._scIdx,);
-    const taskStart = scenario.a("start",) as TjTime | null;
-    const taskEnd = scenario.a("end",) as TjTime | null;
+    const taskStart = scenario.a("start",) as ZonedDateTime | null;
+    const taskEnd = scenario.a("end",) as ZonedDateTime | null;
     if (!taskStart || !taskEnd) return 0;
 
+    const timeZone = this._task.project.timezone;
+    const taskStartDay = taskStart.toPlainDate();
+    const taskEndDay = taskEnd.toPlainDate();
+    const periodStartDay = instantToZonedDateTime(
+      period.start,
+      timeZone,
+    ).toPlainDate();
+    const periodEndDay = instantToZonedDateTime(
+      period.end,
+      timeZone,
+    ).toPlainDate();
+
     if (this.modifier === "onstart") {
-      return dayInPeriod(taskStart.toDate(), period,) ? this.quantity : 0;
+      return dayInPeriod(taskStartDay, periodStartDay, periodEndDay,)
+        ? this.quantity
+        : 0;
     }
     if (this.modifier === "onend") {
-      return dayInPeriod(taskEnd.toDate(), period,) ? this.quantity : 0;
+      return dayInPeriod(taskEndDay, periodStartDay, periodEndDay,)
+        ? this.quantity
+        : 0;
     }
 
-    const aMs = Math.max(
-      dayStartMs(taskStart.toDate(),),
-      dayStartMs(period.start.toDate(),),
-    );
-    const bMs = Math.min(
-      dayStartMs(taskEnd.toDate(),),
-      dayStartMs(period.end.toDate(),),
-    );
-    if (aMs > bMs) return 0;
-    const a = new Date(aMs,);
-    const b = new Date(bMs,);
+    const a = laterDate(taskStartDay, periodStartDay,);
+    const b = earlierDate(taskEndDay, periodEndDay,);
+    if (temporal.PlainDate.compare(a, b,) > 0) return 0;
+    const ctx = this._ctx;
 
     switch (this.modifier) {
       case "perhour":
@@ -147,16 +162,12 @@ export class MaterialAllocation {
           this.quantity,
           a,
           b,
-          this._ctx,
+          ctx,
         );
       case "distributed": {
-        const totalEligible = countEligibleDays(
-          taskStart.toDate(),
-          taskEnd.toDate(),
-          this._ctx,
-        );
+        const totalEligible = countEligibleDays(taskStartDay, taskEndDay, ctx,);
         if (totalEligible === 0) return 0;
-        const interEligible = countEligibleDays(a, b, this._ctx,);
+        const interEligible = countEligibleDays(a, b, ctx,);
         return this.quantity * interEligible / totalEligible;
       }
       case "distribution": {
@@ -165,21 +176,26 @@ export class MaterialAllocation {
         const perDay = distributeFractions(
           this.quantity,
           fr,
-          taskStart.toDate(),
-          taskEnd.toDate(),
-          this._ctx,
+          taskStartDay,
+          taskEndDay,
+          ctx,
         );
-        const MS_DAY = 86_400_000;
-        const taskStartMs = dayStartMs(taskStart.toDate(),);
-        const taskEndMs = dayStartMs(taskEnd.toDate(),);
         let sum = 0;
         let idx = 0;
-        for (let t = taskStartMs; t <= taskEndMs; t += MS_DAY) {
-          const eligible = this._ctx.timebasis === "duration" ||
-            (this._ctx.isWorkingCalendarDay(new Date(t,),) &&
-              !coveredByLeave(t, this._ctx,));
+        for (
+          let day = taskStartDay;
+          temporal.PlainDate.compare(day, taskEndDay,) <= 0;
+          day = day.add({ days: 1, },)
+        ) {
+          const eligible = ctx.timebasis === "duration" ||
+            (ctx.isWorkingCalendarDay(day,) && !inLeaves(day, ctx.leaves,));
           if (!eligible) continue;
-          if (t >= aMs && t <= bMs) sum += perDay[idx] ?? 0;
+          if (
+            temporal.PlainDate.compare(day, a,) >= 0 &&
+            temporal.PlainDate.compare(day, b,) <= 0
+          ) {
+            sum += perDay[idx] ?? 0;
+          }
           idx++;
         }
         return sum;
@@ -211,24 +227,20 @@ export class MaterialAllocation {
   }
 }
 
-/** UTC midnight of a `Date` (day arithmetic kept in UTC). */
-function dayStartMs(d: Date,): number {
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(),);
+function laterDate(a: PlainDate, b: PlainDate,): PlainDate {
+  return temporal.PlainDate.compare(a, b,) >= 0 ? a : b;
 }
 
-/** Leave check — the same semantics used by `ExtendedCharge`. */
-function coveredByLeave(ms: number, ctx: DistributionContext,): boolean {
-  for (const l of ctx.leaves) {
-    const s = dayStartMs(l.start,);
-    const e = dayStartMs(l.end,);
-    if (ms >= s && ms <= e) return true;
-  }
-  return false;
+function earlierDate(a: PlainDate, b: PlainDate,): PlainDate {
+  return temporal.PlainDate.compare(a, b,) <= 0 ? a : b;
 }
 
-/** Whether the UTC day of `d` falls inside `period` (inclusive). */
-function dayInPeriod(d: Date, period: TimeInterval,): boolean {
-  const ms = dayStartMs(d,);
-  return ms >= dayStartMs(period.start.toDate(),) &&
-    ms <= dayStartMs(period.end.toDate(),);
+/** Whether a calendar date falls inside the inclusive report period. */
+function dayInPeriod(
+  day: PlainDate,
+  start: PlainDate,
+  end: PlainDate,
+): boolean {
+  return temporal.PlainDate.compare(day, start,) >= 0 &&
+    temporal.PlainDate.compare(day, end,) <= 0;
 }

@@ -7,7 +7,7 @@ import { ShiftScenario, } from "../../src/model/shift-scenario.ts";
 import { WorkingHours, } from "../../src/calendar/working-hours.ts";
 import { Leave, LeaveList, } from "../../src/model/leave.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { type Instant, temporal, } from "../../src/time/temporal.ts";
 
 describe("Shift", () => {
   let project: Project;
@@ -208,24 +208,27 @@ describe("ShiftScenario", () => {
   },);
 
   it("onShift? retorna true para slot de tempo de trabalho", () => {
-    const start = new Date("2026-01-05T00:00:00Z",);
-    const end = new Date("2026-01-12T00:00:00Z",);
+    const start = temporal.Instant.from("2026-01-05T00:00:00Z",);
+    const end = temporal.Instant.from("2026-01-12T00:00:00Z",);
     const wh = new WorkingHours(3600, start, end,);
-    wh.setWorkingHours(1, [[9 * 60 * 60, 17 * 60 * 60,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
 
-    const monday10am = TjTime.fromDate(new Date("2026-01-05T10:00:00Z",),);
+    const monday10am = temporal.Instant.from("2026-01-05T10:00:00Z",);
     assertEquals(shiftScenario.onShift(monday10am,), true,);
 
-    const monday8pm = TjTime.fromDate(new Date("2026-01-05T20:00:00Z",),);
+    const monday8pm = temporal.Instant.from("2026-01-05T20:00:00Z",);
     assertEquals(shiftScenario.onShift(monday8pm,), false,);
 
-    const sunday10am = TjTime.fromDate(new Date("2026-01-04T10:00:00Z",),);
+    const sunday10am = temporal.Instant.from("2026-01-04T10:00:00Z",);
     assertEquals(shiftScenario.onShift(sunday10am,), false,);
   });
 
   it("onShift? retorna true para slot sem workinghours", () => {
-    const monday10am = TjTime.fromDate(new Date("2026-01-05T10:00:00Z",),);
+    const monday10am = temporal.Instant.from("2026-01-05T10:00:00Z",);
     assertEquals(shiftScenario.onShift(monday10am,), true,);
   });
 
@@ -239,15 +242,15 @@ describe("ShiftScenario", () => {
   });
 
   it("onLeave? retorna true para slot com leave", () => {
-    const leaveInterval = { contains: (_date: TjTime,) => true, };
+    const leaveInterval = { contains: (_date: Instant,) => true, };
     shift.setForScenario("leaves", [{ interval: leaveInterval, },], 0,);
 
-    const date = TjTime.fromDate(new Date("2026-01-05T12:00:00Z",),);
+    const date = temporal.Instant.from("2026-01-05T12:00:00Z",);
     assertEquals(shiftScenario.onLeave(date,), true,);
   });
 
   it("onLeave? retorna false para slot sem leave", () => {
-    const date = TjTime.fromDate(new Date("2026-01-05T12:00:00Z",),);
+    const date = temporal.Instant.from("2026-01-05T12:00:00Z",);
     assertEquals(shiftScenario.onLeave(date,), false,);
   });
 
@@ -257,18 +260,18 @@ describe("ShiftScenario", () => {
 
   it("onLeave? funciona com Leave real (16.5.5)", () => {
     const day = new TimeInterval(
-      TjTime.fromString("2026-01-05",),
-      TjTime.fromString("2026-01-06",),
+      temporal.Instant.from("2026-01-05T00:00:00Z",),
+      temporal.Instant.from("2026-01-06T00:00:00Z",),
     );
     const list = new LeaveList();
     list.push(new Leave("holiday", day, "Feriado",),);
     shift.setForScenario("leaves", list, 0,);
     assertEquals(
-      shiftScenario.onLeave(TjTime.fromString("2026-01-05",),),
+      shiftScenario.onLeave(temporal.Instant.from("2026-01-05T00:00:00Z",),),
       true,
     );
     assertEquals(
-      shiftScenario.onLeave(TjTime.fromString("2026-01-07",),),
+      shiftScenario.onLeave(temporal.Instant.from("2026-01-07T00:00:00Z",),),
       false,
     );
   });

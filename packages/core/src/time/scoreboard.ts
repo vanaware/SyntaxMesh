@@ -1,7 +1,8 @@
-import { TjArgumentError, TjTime, } from "./tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 import { IntervalList, } from "./interval-list.ts";
 import { TimeInterval, } from "./time-interval.ts";
-import { compat, rubyRound, } from "../compat.ts";
+import { type Instant, temporal, } from "./temporal.ts";
+import { compat, } from "../compat.ts";
 
 /**
  * Scoreboard — array of slots over a time range, one slot per `resolution`
@@ -11,13 +12,14 @@ import { compat, rubyRound, } from "../compat.ts";
  */
 export class Scoreboard<T,> {
   /** First date covered by the board. */
-  readonly startDate: Date;
+  readonly startDate: Instant;
   /** Last date covered by the board. */
-  readonly endDate: Date;
+  readonly endDate: Instant;
   /** Length of one slot, in seconds. */
   readonly resolution: number;
   /** Number of slots in the board. */
   readonly size: number;
+  readonly #slotNanoseconds: bigint;
   private sb: T[];
 
   /**
@@ -31,19 +33,19 @@ export class Scoreboard<T,> {
    *   is empty.
    */
   constructor(
-    startDate: Date,
-    endDate: Date,
+    startDate: Instant,
+    endDate: Instant,
     resolution: number,
     initVal: T | null = null,
   ) {
-    if (!(startDate instanceof Date)) {
+    if (!(startDate instanceof temporal.Instant)) {
       throw new TjArgumentError(
-        `startDate must be a Date, not a ${typeof startDate}`,
+        `startDate must be an Instant, not a ${typeof startDate}`,
       );
     }
-    if (!(endDate instanceof Date)) {
+    if (!(endDate instanceof temporal.Instant)) {
       throw new TjArgumentError(
-        `endDate must be a Date, not a ${typeof endDate}`,
+        `endDate must be an Instant, not a ${typeof endDate}`,
       );
     }
     if (
@@ -54,15 +56,19 @@ export class Scoreboard<T,> {
         `resolution must be a positive integer, not a ${typeof resolution}`,
       );
     }
-    if (endDate <= startDate) {
+    if (temporal.Instant.compare(endDate, startDate,) <= 0) {
       throw new TjArgumentError("endDate must be after startDate",);
     }
 
     this.startDate = startDate;
     this.endDate = endDate;
     this.resolution = resolution;
-    this.size = Math.ceil(
-      (endDate.getTime() - startDate.getTime()) / 1000 / resolution,
+    this.#slotNanoseconds = BigInt(resolution,) * 1_000_000_000n;
+    const spanNanoseconds = endDate.epochNanoseconds -
+      startDate.epochNanoseconds;
+    this.size = Number(
+      (spanNanoseconds + this.#slotNanoseconds - 1n) /
+        this.#slotNanoseconds,
     ) + 1;
     this.sb = Array(this.size,).fill(initVal as T,);
   }
@@ -89,7 +95,7 @@ export class Scoreboard<T,> {
    * @returns The date of the slot.
    * @throws TjArgumentError When the index is out of range and clamping is off.
    */
-  idxToDate(idx: number, forceIntoProject: boolean = false,): Date {
+  idxToDate(idx: number, forceIntoProject: boolean = false,): Instant {
     if (forceIntoProject) {
       if (idx < 0) return this.startDate;
       if (idx >= this.size) return this.endDate;
@@ -100,7 +106,7 @@ export class Scoreboard<T,> {
         );
       }
     }
-    return new Date(this.startDate.getTime() + idx * this.resolution * 1000,);
+    return this.startDate.add({ seconds: idx * this.resolution, },);
   }
 
   /**
@@ -112,23 +118,27 @@ export class Scoreboard<T,> {
    * @returns The index of the slot that holds the date.
    * @throws TjArgumentError When the date is out of range and clamping is off.
    */
-  dateToIdx(date: Date, forceIntoProject: boolean = true,): number {
-    const idx = Math.trunc(
-      (date.getTime() - this.startDate.getTime()) / (this.resolution * 1000),
-    );
-
+  dateToIdx(date: Instant, forceIntoProject: boolean = true,): number {
+    if (!(date instanceof temporal.Instant)) {
+      throw new TjArgumentError(
+        `date must be an Instant, not a ${typeof date}`,
+      );
+    }
+    const beforeStart = temporal.Instant.compare(date, this.startDate,) < 0;
+    const afterEnd = temporal.Instant.compare(date, this.endDate,) > 0;
     if (forceIntoProject) {
-      if (idx < 0) return 0;
-      if (idx >= this.size) return this.size - 1;
-    } else {
-      if (idx < 0 || idx >= this.size) {
-        throw new TjArgumentError(
-          `Date ${date.toISOString()} is out of project time range (${this.startDate.toISOString()} - ${this.endDate.toISOString()})`,
-        );
-      }
+      if (beforeStart) return 0;
+      if (afterEnd) return this.size - 1;
+    } else if (beforeStart || afterEnd) {
+      throw new TjArgumentError(
+        `Date ${date.toString()} is out of project time range (${this.startDate.toString()} - ${this.endDate.toString()})`,
+      );
     }
 
-    return idx;
+    return Number(
+      (date.epochNanoseconds - this.startDate.epochNanoseconds) /
+        this.#slotNanoseconds,
+    );
   }
 
   /**
@@ -157,7 +167,7 @@ export class Scoreboard<T,> {
    * @param date Date to locate.
    * @returns The value of the slot.
    */
-  getByDate(date: Date,): T {
+  getByDate(date: Instant,): T {
     return this.sb[this.dateToIdx(date,)]!;
   }
 
@@ -167,7 +177,7 @@ export class Scoreboard<T,> {
    * @param date Date to locate.
    * @param value Value to store.
    */
-  setByDate(date: Date, value: T,): void {
+  setByDate(date: Instant, value: T,): void {
     this.sb[this.dateToIdx(date,)] = value;
   }
 
@@ -238,8 +248,8 @@ export class Scoreboard<T,> {
       // it **clamps** instead of throwing. The Gantt chart period usually
       // starts before the project (scale alignment), so throwing here broke
       // any report with a `chart` column.
-      let startIdx = this.dateToIdx(iv.start.toDate(),);
-      let endIdx = this.dateToIdx(iv.end.toDate(),);
+      let startIdx = this.dateToIdx(iv.start,);
+      let endIdx = this.dateToIdx(iv.end,);
 
       const minSlots = Math.ceil(minDuration / this.resolution,);
 
@@ -264,10 +274,7 @@ export class Scoreboard<T,> {
               const s = start < startIdx ? startIdx : start;
               const e = idx > endIdx ? endIdx : idx;
               intervals.push(
-                new TimeInterval(
-                  TjTime.fromDate(this.idxToDate(s,),),
-                  TjTime.fromDate(this.idxToDate(e,),),
-                ),
+                new TimeInterval(this.idxToDate(s,), this.idxToDate(e,),),
               );
             }
             duration = 0;
@@ -281,8 +288,8 @@ export class Scoreboard<T,> {
     }
 
     // Original implementation with the sentinel slot-zero guard
-    let startIdx = this.dateToIdx(iv.start.toDate(),);
-    let endIdx = this.dateToIdx(iv.end.toDate(),);
+    let startIdx = this.dateToIdx(iv.start,);
+    let endIdx = this.dateToIdx(iv.end,);
 
     const minSlots = Math.ceil(minDuration / this.resolution,);
 
@@ -307,10 +314,7 @@ export class Scoreboard<T,> {
             const s = start < startIdx ? startIdx : start;
             const e = idx > endIdx ? endIdx : idx;
             intervals.push(
-              new TimeInterval(
-                TjTime.fromDate(this.idxToDate(s,),),
-                TjTime.fromDate(this.idxToDate(e,),),
-              ),
+              new TimeInterval(this.idxToDate(s,), this.idxToDate(e,),),
             );
           }
           duration = 0;

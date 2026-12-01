@@ -60,7 +60,7 @@ export class TsSenderApp extends SheetAppBase {
    * @param options Typed options produced by the CLI layer.
    */
   constructor(options: TsSenderAppOptions = {},) {
-    // Ruby: `@date = TjTime.new.nextDayOfWeek(1).to_s('%Y-%m-%d')`.
+    // Ruby: `@date = LegacyTime.new.nextDayOfWeek(1).to_s('%Y-%m-%d')`.
     super("tj3ts_sender", 1, options,);
 
     this.handler = new TimeSheetSender(this.appName,);

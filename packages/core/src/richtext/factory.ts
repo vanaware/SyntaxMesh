@@ -18,7 +18,7 @@ import type { RichTextIntermediate, } from "./rich-text-intermediate.ts";
 import { RTFHandlers, } from "./handlers/rtf-handlers.ts";
 import type { SourceFileInfo, } from "../source-file-info.ts";
 import type { Project, } from "../model/project.ts";
-import { TjArgumentError, } from "../time/tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 
 /** Factory of `RichTextIntermediate` used by the TJP file parser. */
 export interface RichTextFactory {

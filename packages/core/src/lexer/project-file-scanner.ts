@@ -16,7 +16,7 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/ProjectFileScanner.rb
  */
-import { TjTime, } from "../time/tj-time.ts";
+import { parseTjDate, } from "../time/temporal.ts";
 import { globalRegistry, LanguageRegistry, } from "../i18n/mod.ts";
 import type { CanonicalUnit, } from "../i18n/types.ts";
 import type { LogLike, } from "./stream-handle.ts";
@@ -802,18 +802,27 @@ export class ProjectFileScanner extends Scanner {
   // ---------------------------------------------------------------------------
 
   /**
-   * Turns a `DATE` token into a `TjTime`.
+   * Emits a `DATE` token as its raw TEXT (25.7.2). The calendar structure is
+   * validated here — without a timezone, so an ill-formed date still raises
+   * `time_error` exactly as the legacy `LegacyTime.fromString` did — but the value
+   * is resolved to a canonical `ZonedDateTime` later, by the `date` rule,
+   * against the PROJECT's timezone. Keeping the token as text removes the
+   * parser's dependency on the process-global `currentTimeZone`.
    *
    * @param type Token type assigned by the pattern.
    * @param match Text matched by the pattern.
-   * @returns The type and the parsed date, or an ignored token on failure.
+   * @returns The type and the raw date text, or an ignored token on failure.
    */
   private toDate(
     type: string | null,
     match: string,
   ): [string | null, unknown,] {
     try {
-      return [type, TjTime.fromString(match,),];
+      // Validate structure only. Naive forms are checked in UTC (calendar-field
+      // validity is timezone-independent and gaps/folds never throw), and a
+      // fixed-offset form is validated as an absolute instant.
+      parseTjDate(match, "UTC",);
+      return [type, match,];
     } catch (msg) {
       this.error("time_error", (msg as Error).message,);
       // Ruby: the method summary returns nil → token swallowed (ignored).

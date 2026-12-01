@@ -107,7 +107,11 @@ export * from "./logic/logical-expression.ts";
 export * from "./logic/type-guards.ts";
 // Explicit export so it does not clash with the minimal `Query` interface of
 // `account-scenario.ts` (re-exported through the model's `export *`).
-export { Query, type QueryParams, } from "./query/query.ts";
+export {
+  Query,
+  type QueryParams,
+  type QueryWindowInput,
+} from "./query/query.ts";
 export * from "./query/custom-data.ts";
 export * from "./query/simple-query-expander.ts";
 

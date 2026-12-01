@@ -18,13 +18,11 @@ import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 
-Deno.env.set("TZ", "UTC",);
-TjTime.setTimeZone("UTC",);
-
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 function scheduledFixture(): { project: Project; resource: Resource } {
   const project = createTestProject(1,);

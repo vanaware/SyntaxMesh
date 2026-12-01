@@ -7,7 +7,10 @@
  */
 import { beforeEach, describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
@@ -18,14 +21,24 @@ import { GanttChart, } from "../../src/gantt/gantt-chart.ts";
 import type { GanttChartTable, } from "../../src/gantt/gantt-chart.ts";
 import { GanttLine, } from "../../src/gantt/gantt-line.ts";
 import type { GanttLineChart, } from "../../src/gantt/gantt-line.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+// Modelo e chart canônicos desde 25.6.6: as fixtures usam `parseTjDate` e
+// produzem `ZonedDateTime` explícitos em UTC.
+const Z = (s: string,): ZonedDateTime =>
+  instantToZonedDateTime(parseTjDate(s, "UTC",).toInstant(), "UTC",);
+const D = Z;
+
+/** Segundos inteiros de uma data canônica (comparação nos assertions). */
+function secs(value: ZonedDateTime,): number {
+  return Math.floor(value.toInstant().epochMilliseconds / 1000,);
+}
 
 /** Projeto de teste com período de 28 dias em janeiro de 2027. */
 function project2027(): Project {
   const project = createTestProject();
-  project.set("start", D("2027-01-01",),);
-  project.set("end", D("2027-01-29",),);
+  project.set("start", Z("2027-01-01",),);
+  project.set("end", Z("2027-01-29",),);
   return project;
 }
 
@@ -110,7 +123,6 @@ function classesOf(el: XMLElementLike,): string[] {
 
 describe("GanttChart", () => {
   beforeEach(() => {
-    TjTime.setTimeZone("UTC",);
   },);
 
   describe("constructor", () => {
@@ -125,10 +137,13 @@ describe("GanttChart", () => {
         table,
         D("2027-01-20",),
       );
-      assertEquals(chart.now.toSeconds(), D("2027-01-04",).toSeconds(),);
+      assertEquals(secs(chart.now,), secs(D("2027-01-04",),),);
       assertEquals(chart.weekStartsMonday, true,);
       assertEquals(chart.table, table,);
-      assertEquals(chart.markdate?.toSeconds(), D("2027-01-20",).toSeconds(),);
+      assertEquals(
+        chart.markdate === null ? null : secs(chart.markdate,),
+        secs(D("2027-01-20",),),
+      );
       // Ruby: `@start = @end = @scale = @header = nil`.
       assertEquals(chart.start, null,);
       assertEquals(chart.end, null,);
@@ -154,37 +169,12 @@ describe("GanttChart", () => {
     it("expõe as 6 escalas do Ruby, da mais fina à mais grossa", () => {
       const chart = new GanttChart(D("2027-01-04",), true, columnDef(),);
       assertEquals(chart.scales, [
-        {
-          name: "hour",
-          stepSize: 20,
-          stepsToFunc: "hoursTo",
-          minTimeOff: 300,
-        },
-        {
-          name: "day",
-          stepSize: 20,
-          stepsToFunc: "daysTo",
-          minTimeOff: 21600,
-        },
-        {
-          name: "week",
-          stepSize: 20,
-          stepsToFunc: "weeksTo",
-          minTimeOff: 86400,
-        },
-        {
-          name: "month",
-          stepSize: 35,
-          stepsToFunc: "monthsTo",
-          minTimeOff: 432000,
-        },
-        {
-          name: "quarter",
-          stepSize: 28,
-          stepsToFunc: "quartersTo",
-          minTimeOff: -1,
-        },
-        { name: "year", stepSize: 20, stepsToFunc: "yearsTo", minTimeOff: -1, },
+        { name: "hour", stepSize: 20, unit: "hour", minTimeOff: 300, },
+        { name: "day", stepSize: 20, unit: "day", minTimeOff: 21600, },
+        { name: "week", stepSize: 20, unit: "week", minTimeOff: 86400, },
+        { name: "month", stepSize: 35, unit: "month", minTimeOff: 432000, },
+        { name: "quarter", stepSize: 28, unit: "quarter", minTimeOff: -1, },
+        { name: "year", stepSize: 20, unit: "year", minTimeOff: -1, },
       ],);
       assertEquals(GanttChart.SCALES.length, 6,);
     });
@@ -195,12 +185,22 @@ describe("GanttChart", () => {
       const chart = chartOf("day",);
       assertEquals(chart.width, 560,);
       assertEquals(chart.scale?.name, "day",);
-      assertEquals(chart.start?.toSeconds(), D("2027-01-01",).toSeconds(),);
-      assertEquals(chart.end?.toSeconds(), D("2027-01-29",).toSeconds(),);
+      assertEquals(secs(chart.start!,), secs(D("2027-01-01",),),);
+      assertEquals(secs(chart.end!,), secs(D("2027-01-29",),),);
     });
 
     it("week: 4 passos × 20px = 80px", () => {
       assertEquals(chartOf("week",).width, 80,);
+    });
+
+    it("week: partial periods include the final started scale step", () => {
+      const chart = new GanttChart(
+        D("2027-01-04",),
+        true,
+        columnDef("week",),
+      );
+      chart.generateByScale(D("2027-01-01",), D("2027-01-30",), "week",);
+      assertEquals(chart.width, 100,);
     });
 
     it("month: 3 passos × 35px = 105px", () => {
@@ -236,7 +236,7 @@ describe("GanttChart", () => {
       const chart = new GanttChart(D("2027-01-04",), true, columnDef(),);
       chart.generateByWidth(D("2027-01-01",), D("2027-01-29",), 450,);
       assertEquals(chart.width, 450,);
-      assertEquals(chart.start?.toSeconds(), D("2027-01-01",).toSeconds(),);
+      assertEquals(secs(chart.start!,), secs(D("2027-01-01",),),);
       assertEquals(chart.scale, null,);
       assertEquals(chart.header, null,);
     });
@@ -252,8 +252,8 @@ describe("GanttChart", () => {
     it("interpola linearmente e trunca (20px por dia)", () => {
       const chart = chartOf("day",);
       assertEquals(chart.dateToX(D("2027-01-11",),), 200,);
-      // 12h de 2027-01-12 → 220.5 → 220 (`to_i`).
-      assertEquals(chart.dateToX(D("2027-01-12T12:00",),), 220,);
+      // 11.5 days since 2027-01-01 × 20px/day = 230px.
+      assertEquals(chart.dateToX(D("2027-01-12T12:00",),), 230,);
     });
 
     it("datas fora do período geram X negativo/maior que width", () => {

@@ -4,7 +4,13 @@ import { MaterialScenario, } from "./material-scenario.ts";
 import type { MaterialAllocation, } from "./material-allocation.ts";
 import type { MaterialBooking, } from "./material-booking.ts";
 import type { Task, } from "./task.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
+import { tailOverlaps, valueInPeriod, } from "./booking-period.ts";
 import { ChargeSetCollection, } from "../finance/charge-set-collection.ts";
 import type { ChargeSet, } from "../finance/charge-set.ts";
 import type { Account, } from "./account.ts";
@@ -402,14 +408,34 @@ export class Material extends PropertyTreeNode {
   private static crossesPeriod(
     task: Task,
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): boolean {
     if (!start || !end) return true;
-    const s = task.getForScenario("start", scIdx,) as TjTime | null;
-    const e = task.getForScenario("end", scIdx,) as TjTime | null;
+    const scenario = task.scenarioData(scIdx,);
+    const s = scenario.start;
+    const e = scenario.end;
     if (!s || !e) return true;
-    return !(e.compareTo(start,) < 0 || s.compareTo(end,) > 0);
+    return !(
+      temporal.Instant.compare(e.toInstant(), start.toInstant(),) < 0 ||
+      temporal.Instant.compare(s.toInstant(), end.toInstant(),) > 0
+    );
+  }
+
+  /** Converts canonical query bounds to calendar dates in the project zone. */
+  private periodDates(
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
+  ): [PlainDate | null, PlainDate | null,] {
+    const timeZone = this.project.timezone;
+    return [
+      start === null
+        ? null
+        : instantToZonedDateTime(start.toInstant(), timeZone,).toPlainDate(),
+      end === null
+        ? null
+        : instantToZonedDateTime(end.toInstant(), timeZone,).toPlainDate(),
+    ];
   }
 
   /**
@@ -475,8 +501,8 @@ export class Material extends PropertyTreeNode {
    */
   private allocationCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number | null {
     const allocs = this.allocationsWithTask(scIdx,);
     if (allocs.length === 0) return null;
@@ -498,8 +524,8 @@ export class Material extends PropertyTreeNode {
    */
   private bookingCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number | null {
     const bookings = this.bookingsWithTask(scIdx,);
     if (bookings.length === 0) return null;
@@ -509,10 +535,27 @@ export class Material extends PropertyTreeNode {
       // Wave D3: a temporal booking only counts the part of the period; the
       // legacy path keeps the whole old route (per-task gate, full value).
       if (booking.isTemporal()) {
-        if (!booking.overlapsPeriod(start, end,)) continue;
+        const [startDate, endDate,] = this.periodDates(start, end,);
+        if (
+          !tailOverlaps(
+            booking.tail,
+            startDate,
+            endDate,
+            this.project.timezone,
+          )
+        ) {
+          continue;
+        }
         const allocation = this.allocationsWithTask(scIdx,)
           .find((a,) => a.task === task)?.allocation ?? null;
-        sum += booking.costInPeriod(start, end, allocation,);
+        const quantity = valueInPeriod(
+          booking.quantity,
+          booking.tail,
+          startDate,
+          endDate,
+          this.project.timezone,
+        );
+        sum += quantity * booking.unitPriceFor(allocation,);
         continue;
       }
       sum += this.bookingEffectiveCost(booking, scIdx,);
@@ -529,8 +572,8 @@ export class Material extends PropertyTreeNode {
    */
   allocatedQuantityInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     let sum = 0;
     for (const { task, quantity, } of this.allocationsWithTask(scIdx,)) {
@@ -549,16 +592,32 @@ export class Material extends PropertyTreeNode {
    */
   consumedQuantityInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     let sum = 0;
     for (const { task, booking, } of this.bookingsWithTask(scIdx,)) {
       if (!Material.crossesPeriod(task, scIdx, start, end,)) continue;
       // Wave D3: temporal ⇒ part of the period (with an overlap gate).
       if (booking.isTemporal()) {
-        if (!booking.overlapsPeriod(start, end,)) continue;
-        sum += booking.quantityInPeriod(start, end,);
+        const [startDate, endDate,] = this.periodDates(start, end,);
+        if (
+          !tailOverlaps(
+            booking.tail,
+            startDate,
+            endDate,
+            this.project.timezone,
+          )
+        ) {
+          continue;
+        }
+        sum += valueInPeriod(
+          booking.quantity,
+          booking.tail,
+          startDate,
+          endDate,
+          this.project.timezone,
+        );
         continue;
       }
       sum += booking.quantity;
@@ -576,8 +635,8 @@ export class Material extends PropertyTreeNode {
    */
   scheduledCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     if (this.hasCostEvents(scIdx,)) {
       return this.costEventsSum(scIdx, "planned",);
@@ -595,8 +654,8 @@ export class Material extends PropertyTreeNode {
    */
   actualCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     if (this.hasCostEvents(scIdx,)) return this.costEventsSum(scIdx, "actual",);
     return this.bookingCostInPeriod(scIdx, start, end,) ?? 0;
@@ -612,8 +671,8 @@ export class Material extends PropertyTreeNode {
    */
   totalCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     if (this.hasCostEvents(scIdx,)) return this.costEventsSum(scIdx, null,);
     return (this.allocationCostInPeriod(scIdx, start, end,) ?? 0) +
@@ -629,19 +688,26 @@ export class Material extends PropertyTreeNode {
    */
   private stockBookingsInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): MaterialBooking[] {
     return this.stockBookings(scIdx,).filter((booking,) => {
       if (!booking.isInventory()) return false;
       if (!start || !end) return true;
-      // Wave D3: temporal ⇒ any interval crossing the period; legacy ⇒ the old
-      // point comparison, untouched.
+      // Wave D3: temporal ⇒ any interval crossing the period; legacy ⇒ the
+      // point comparison on the absolute timeline.
       if (booking.isTemporal()) {
-        return booking.overlapsPeriod(start, end,);
+        const [startDate, endDate,] = this.periodDates(start, end,);
+        return tailOverlaps(
+          booking.tail,
+          startDate,
+          endDate,
+          this.project.timezone,
+        );
       }
-      return booking.date.compareTo(start,) >= 0 &&
-        booking.date.compareTo(end,) <= 0;
+      const point = booking.tail.intervals[0]!.start;
+      return temporal.Instant.compare(point, start.toInstant(),) >= 0 &&
+        temporal.Instant.compare(point, end.toInstant(),) <= 0;
     },);
   }
 
@@ -654,13 +720,20 @@ export class Material extends PropertyTreeNode {
    */
   stockQuantityInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     let sum = 0;
+    const [startDate, endDate,] = this.periodDates(start, end,);
     for (const booking of this.stockBookingsInPeriod(scIdx, start, end,)) {
       sum += booking.isTemporal()
-        ? booking.quantityInPeriod(start, end,)
+        ? valueInPeriod(
+          booking.quantity,
+          booking.tail,
+          startDate,
+          endDate,
+          this.project.timezone,
+        )
         : booking.quantity;
     }
     return sum;
@@ -675,13 +748,20 @@ export class Material extends PropertyTreeNode {
    */
   stockCostInPeriod(
     scIdx: number,
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): number {
     let sum = 0;
+    const [startDate, endDate,] = this.periodDates(start, end,);
     for (const booking of this.stockBookingsInPeriod(scIdx, start, end,)) {
       sum += booking.isTemporal()
-        ? booking.costInPeriod(start, end,)
+        ? valueInPeriod(
+          booking.quantity,
+          booking.tail,
+          startDate,
+          endDate,
+          this.project.timezone,
+        ) * booking.unitPriceFor()
         : booking.cost();
     }
     return sum;

@@ -16,6 +16,7 @@ import type { Project, } from "../../../src/model/project.ts";
 import { SheetHandlerBase, } from "../../../src/sheets/sheet-handler-base.ts";
 import { SheetSender, } from "../../../src/sheets/sheet-sender.ts";
 import {
+  nextDayOfWeek,
   parseEndDate,
   SHEET_APP_EXIT_ERROR,
   SHEET_APP_EXIT_OK,
@@ -24,6 +25,7 @@ import {
   type SheetAppContext,
   type SheetAppOptions,
 } from "../../../src/sheets/apps/app-base.ts";
+import { temporal, } from "../../../src/time/temporal.ts";
 
 /** App mínimo: só conta execuções e permite falhar de propósito. */
 class TestApp extends SheetAppBase {
@@ -64,8 +66,8 @@ class TestApp extends SheetAppBase {
 /** Projeto vazio: nenhum app dos testes toca o pipeline de relatórios. */
 const NO_PROJECT = null as unknown as Project;
 
-/** `now` fixo numa quarta-feira (2026-05-06) para a data ser previsível. */
-const FIXED_NOW = () => new Date(2026, 4, 6, 10, 0, 0,);
+/** `now` fixo (Instant UTC) numa quarta-feira (2026-05-06) para data previsível. */
+const FIXED_NOW = () => temporal.Instant.from("2026-05-06T10:00:00Z",);
 
 describe("SheetAppBase", () => {
   beforeEach(() => {
@@ -177,5 +179,25 @@ describe("SheetAppBase", () => {
       () => app.run({ project: NO_PROJECT, },),
     );
     assert(rejected instanceof TypeError,);
+  });
+});
+
+describe("nextDayOfWeek (UTC, host-independente)", () => {
+  // 2026-05-18 é segunda-feira.
+  const MONDAY = temporal.Instant.from("2026-05-18T09:00:00Z",);
+
+  it("procura estritamente depois de hoje (próxima segunda)", () => {
+    assertEquals(nextDayOfWeek(MONDAY, 1,), "2026-05-25",);
+  });
+
+  it("resolve quarta e domingo a partir da segunda", () => {
+    assertEquals(nextDayOfWeek(MONDAY, 3,), "2026-05-20",);
+    assertEquals(nextDayOfWeek(MONDAY, 0,), "2026-05-24",);
+  });
+
+  it("ignora o fuso do host: mesma hora em dias UTC diferentes", () => {
+    // Instante às 23h UTC de segunda ainda é segunda em UTC.
+    const lateMonday = temporal.Instant.from("2026-05-18T23:30:00Z",);
+    assertEquals(nextDayOfWeek(lateMonday, 3,), "2026-05-20",);
   });
 });

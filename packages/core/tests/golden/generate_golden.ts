@@ -145,7 +145,7 @@ const scripts: Array<{ name: string; rubyScript: URL; outputPath: URL }> = [
   },
   // 18.15: `TimeSheet#check` + `TimeSheet#warnOnDelta` sobre um projeto real
   // agendado. As mensagens de `ts_res_end_delta` carregam datas no formato
-  // `TjTime#to_s` do Ruby; o teste TS normaliza (`@@DATE@@`) dos dois lados.
+  // `LegacyTime#to_s` do Ruby; o teste TS normaliza (`@@DATE@@`) dos dois lados.
   {
     name: "timesheets",
     rubyScript: new URL(

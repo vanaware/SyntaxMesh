@@ -8,7 +8,7 @@
  * @see docs/taskjuggler/lib/taskjuggler/ICalendar.rb:97-130
  */
 
-import { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 import { Component, } from "./component.ts";
 import type { ICalendar, } from "./i-calendar.ts";
 
@@ -20,7 +20,7 @@ export class Todo extends Component {
   priority: number = 0;
   /** `attr_accessor :percentComplete` — default -1 (unknown). */
   percentComplete: number = -1;
-  private readonly endDate: TjTime;
+  private readonly endDate: ZonedDateTime;
 
   /**
    * Creates a task and registers it in the document.
@@ -35,8 +35,8 @@ export class Todo extends Component {
     ical: ICalendar,
     uid: string,
     summary: string,
-    startDate: TjTime,
-    endDate: TjTime,
+    startDate: ZonedDateTime,
+    endDate: ZonedDateTime,
   ) {
     super(ical, uid, summary, startDate,);
     ical.addTodo(this,);

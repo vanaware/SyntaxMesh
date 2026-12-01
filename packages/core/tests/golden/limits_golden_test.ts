@@ -2,9 +2,8 @@ import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, } from "@std/assert";
 import { Limits, } from "../../src/scheduling/limits.ts";
 import { ScoreboardInterval, } from "../../src/time/scoreboard-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
-import { Project, } from "../../src/model/project.ts";
 
 /**
  * Golden test runner for Limits compatibility cases.
@@ -42,16 +41,22 @@ function loadGoldenFile(): GoldenFile {
 
 function runCase(c: GoldenCase,): void {
   const project = createTestProject(1,);
-  const sbStart = TjTime.fromDate(new Date("2026-01-01T00:00:00Z",),);
-  const sbEnd = TjTime.fromDate(new Date("2026-01-08T00:00:00Z",),);
+  const sbStart = temporal.Instant.from("2026-01-01T00:00:00Z",);
+  const sbEnd = temporal.Instant.from("2026-01-08T00:00:00Z",);
   const interval = new ScoreboardInterval(sbStart, 3600, 0, 167,);
 
   const limits = new Limits();
   limits.setProject(project,);
 
   // Setup project attributes as in the Ruby script
-  project.set("start", TjTime.fromDate(new Date("2026-01-01T00:00:00Z",),),);
-  project.set("end", TjTime.fromDate(new Date("2026-01-08T00:00:00Z",),),);
+  project.set(
+    "start",
+    temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",),
+  );
+  project.set(
+    "end",
+    temporal.ZonedDateTime.from("2026-01-08T00:00:00Z[UTC]",),
+  );
   project.set("scheduleGranularity", 3600,);
 
   // Execute the test based on method

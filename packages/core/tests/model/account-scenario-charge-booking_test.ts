@@ -20,18 +20,16 @@ import { Task, } from "../../src/model/task.ts";
 import { ChargeBooking, } from "../../src/model/charge-booking.ts";
 import { ChargeSet, } from "../../src/finance/charge-set.ts";
 import { ChargeSetCollection, } from "../../src/finance/charge-set-collection.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-Deno.env.set("TZ", "UTC",);
-TjTime.setTimeZone("UTC",);
-
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (value: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${value}T00:00:00Z[UTC]`,);
 
 function attachBooking(
   _project: Project,
   task: Task,
   amount: number,
-  date: TjTime,
+  date: ZonedDateTime,
 ): ChargeBooking {
   const booking = new ChargeBooking(null, null, amount, date, task,);
   const current = (task.getForScenario("chargebookings", 0,) ??

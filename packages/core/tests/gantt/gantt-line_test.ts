@@ -7,7 +7,11 @@
  */
 import { beforeEach, describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  parseTjDate,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
@@ -35,7 +39,11 @@ import {
   type GanttLineProperty,
 } from "../../src/gantt/gantt-line.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+// `D` é só um parser de fixture; o chart e o projeto canônicos usam
+// `ZonedDateTime`.
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
+const Z = (s: string,): ZonedDateTime =>
+  instantToZonedDateTime(parseTjDate(s, "UTC",).toInstant(), "UTC",);
 
 /** Células semanais cobrindo 2027-01-01 … 2027-01-29. */
 const CELL_DATES = [
@@ -49,12 +57,12 @@ const CELL_DATES = [
 /** Chart falso que satisfaz `GanttLineChart`. */
 class FakeChart implements GanttLineChart {
   readonly width: number;
-  readonly start = D("2027-01-01",);
-  readonly end = D("2027-01-29",);
+  readonly start = Z("2027-01-01",);
+  readonly end = Z("2027-01-29",);
   readonly header: {
     height: number;
     gridLines: number[];
-    cellStartDates: TjTime[];
+    cellStartDates: ZonedDateTime[];
     nowLineX: number | null;
     markdateLineX: number | null;
   };
@@ -85,7 +93,7 @@ class FakeChart implements GanttLineChart {
     this.header = {
       height: options.headerHeight ?? 39,
       gridLines: options.gridLines ?? [],
-      cellStartDates: CELL_DATES.map((d,) => D(d,)),
+      cellStartDates: CELL_DATES.map((d,) => Z(d,)),
       nowLineX: options.nowLineX ?? null,
       markdateLineX: options.markdateLineX ?? null,
     };
@@ -100,11 +108,11 @@ class FakeChart implements GanttLineChart {
     };
   }
 
-  dateToX(date: TjTime,): number {
-    const span = this.end.toSeconds() - this.start.toSeconds();
-    return Math.trunc(
-      (this.width / span) * (date.toSeconds() - this.start.toSeconds()),
-    );
+  dateToX(date: ZonedDateTime,): number {
+    const ep = (d: ZonedDateTime,): number =>
+      d.toInstant().epochMilliseconds / 1000;
+    const span = ep(this.end,) - ep(this.start,);
+    return Math.trunc((this.width / span) * (ep(date,) - ep(this.start,)),);
   }
 
   addLine(line: GanttLine,): void {
@@ -119,8 +127,8 @@ class FakeChart implements GanttLineChart {
 /** Projeto de teste com start/end de 2027 e uma tarefa de 10 dias. */
 function project2027(): Project {
   const project = createTestProject();
-  project.set("start", D("2027-01-01",),);
-  project.set("end", D("2027-01-29",),);
+  project.set("start", Z("2027-01-01",),);
+  project.set("end", Z("2027-01-29",),);
   return project;
 }
 
@@ -144,7 +152,6 @@ function onlyContent(line: GanttLine,) {
 
 describe("GanttLine", () => {
   beforeEach(() => {
-    TjTime.setTimeZone("UTC",);
   },);
 
   describe("constructor", () => {
@@ -436,7 +443,12 @@ describe("GanttLine", () => {
       const sc = task.scenarioData(0,);
       sc.collectTimeOffIntervals = () => {
         const list = new IntervalList<TimeInterval>();
-        list.push(new TimeInterval(D("2027-01-08",), D("2027-01-15",),),);
+        list.push(
+          new TimeInterval(
+            D("2027-01-08",).toInstant(),
+            D("2027-01-15",).toInstant(),
+          ),
+        );
         return list;
       };
 

@@ -8,8 +8,10 @@ import { Account, } from "../../src/model/account.ts";
 import { Charge, } from "../../src/finance/charge.ts";
 import { ChargeSet, } from "../../src/finance/charge-set.ts";
 import { AccountCredit, } from "../../src/finance/account-credit.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
+
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 describe("Smoke test after Phase 8", () => {
   beforeEach(() => {
@@ -35,14 +37,14 @@ describe("Smoke test after Phase 8", () => {
   it("calcula Charge.turnover para cada modo", () => {
     const project = createTestProject(1,);
     const task = new Task(project, "t1", "Task 1", null,);
-    task.setForScenario("start", TjTime.fromString("2026-03-15",), 0,);
-    task.setForScenario("end", TjTime.fromString("2026-03-20",), 0,);
+    task.setForScenario("start", D("2026-03-15",), 0,);
+    task.setForScenario("end", D("2026-03-20",), 0,);
 
     // Period must be wide enough to contain both start (03-15) and end (03-20).
     // TimeInterval is [start, end) exclusive, so end must be > 03-20.
     const period = new TimeInterval(
-      TjTime.fromString("2026-03-10",),
-      TjTime.fromString("2026-03-25",),
+      D("2026-03-10",).toInstant(),
+      D("2026-03-25",).toInstant(),
     );
 
     const chargeStart = new Charge(100, "onStart", task, 0,);
@@ -85,7 +87,7 @@ describe("Smoke test after Phase 8", () => {
 
   it("cria AccountCredit com valores negativos", () => {
     const credit = new AccountCredit(
-      TjTime.fromString("2026-03-15",),
+      temporal.PlainDate.from("2026-03-15",),
       "Reimbursement",
       -50.0,
     );

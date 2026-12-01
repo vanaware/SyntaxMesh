@@ -8,7 +8,11 @@ import {
   AccountScenarioQuery,
 } from "../../src/model/account-scenario.ts";
 import { AccountCredit, } from "../../src/finance/account-credit.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
+const PD = (s: string,) => temporal.PlainDate.from(s,);
 
 describe("AccountScenario", () => {
   let project: Project;
@@ -20,8 +24,8 @@ describe("AccountScenario", () => {
     project = createTestProject(1,);
     // Range de um ano inteiro, granularity diária (86400s), para que os
     // índices dos testes correspondam a datas previsíveis.
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", D("2026-01-01",),);
+    project.set("end", D("2026-12-31",),);
     project.set("scheduleGranularity", 86400,);
     root = new Account(project, "root", "Root", null,);
     child1 = new Account(project, "c1", "Child 1", root,);
@@ -36,7 +40,7 @@ describe("AccountScenario", () => {
 
     it("soma credit dentro do intervalo", () => {
       const credit = new AccountCredit(
-        TjTime.fromString("2026-06-15",),
+        PD("2026-06-15",),
         "Bonus",
         5000,
       );
@@ -47,7 +51,7 @@ describe("AccountScenario", () => {
 
     it("exclui credit antes do intervalo", () => {
       const credit = new AccountCredit(
-        TjTime.fromString("2025-01-01",),
+        PD("2025-01-01",),
         "Old",
         5000,
       );
@@ -58,7 +62,7 @@ describe("AccountScenario", () => {
 
     it("exclui credit no fim exato (intervalo [start, end))", () => {
       const credit = new AccountCredit(
-        TjTime.fromString("2026-12-31",),
+        PD("2026-12-31",),
         "End",
         5000,
       );
@@ -69,9 +73,9 @@ describe("AccountScenario", () => {
 
     it("soma múltiplos credits dentro do intervalo", () => {
       const credits = [
-        new AccountCredit(TjTime.fromString("2026-03-15",), "A", 1000,),
-        new AccountCredit(TjTime.fromString("2026-06-15",), "B", 2000,),
-        new AccountCredit(TjTime.fromString("2026-09-15",), "C", 3000,),
+        new AccountCredit(PD("2026-03-15",), "A", 1000,),
+        new AccountCredit(PD("2026-06-15",), "B", 2000,),
+        new AccountCredit(PD("2026-09-15",), "C", 3000,),
       ];
       root.setForScenario("credits", credits, 0,);
       const scenario = root.scenarioData(0,);
@@ -80,9 +84,9 @@ describe("AccountScenario", () => {
 
     it("soma apenas credits dentro de sub-intervalo", () => {
       const credits = [
-        new AccountCredit(TjTime.fromString("2026-03-15",), "A", 1000,),
-        new AccountCredit(TjTime.fromString("2026-06-15",), "B", 2000,),
-        new AccountCredit(TjTime.fromString("2026-09-15",), "C", 3000,),
+        new AccountCredit(PD("2026-03-15",), "A", 1000,),
+        new AccountCredit(PD("2026-06-15",), "B", 2000,),
+        new AccountCredit(PD("2026-09-15",), "C", 3000,),
       ];
       root.setForScenario("credits", credits, 0,);
       const scenario = root.scenarioData(0,);
@@ -93,10 +97,10 @@ describe("AccountScenario", () => {
   describe("turnover — container (filhos)", () => {
     it("soma turnover dos filhos diretos", () => {
       child1.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "A", 1000,),
+        new AccountCredit(PD("2026-06-15",), "A", 1000,),
       ], 0,);
       child2.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "B", 2000,),
+        new AccountCredit(PD("2026-06-15",), "B", 2000,),
       ], 0,);
       const scenario = root.scenarioData(0,);
       assertEquals(scenario.turnover(0, 365,), 3000.0,);
@@ -105,10 +109,10 @@ describe("AccountScenario", () => {
     it("recursão: hierarquia 3 níveis soma tudo", () => {
       const grandchild = new Account(project, "gc", "Grandchild", child1,);
       grandchild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "GC", 500,),
+        new AccountCredit(PD("2026-06-15",), "GC", 500,),
       ], 0,);
       child2.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "B", 2000,),
+        new AccountCredit(PD("2026-06-15",), "B", 2000,),
       ], 0,);
       const scenario = root.scenarioData(0,);
       assertEquals(scenario.turnover(0, 365,), 2500.0,);
@@ -120,10 +124,10 @@ describe("AccountScenario", () => {
       const cost = new Account(project, "cost", "Cost", null,);
       const revenue = new Account(project, "rev", "Revenue", null,);
       cost.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", 100,),
+        new AccountCredit(PD("2026-06-15",), "C", 100,),
       ], 0,);
       revenue.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", 300,),
+        new AccountCredit(PD("2026-06-15",), "R", 300,),
       ], 0,);
       root.adoptees.push(cost, revenue,);
       const scenario = root.scenarioData(0,);
@@ -144,12 +148,12 @@ describe("AccountScenario", () => {
   describe("query_balance", () => {
     it("popula sortable, numerical e string", () => {
       root.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "A", 5000,),
+        new AccountCredit(PD("2026-06-15",), "A", 5000,),
       ], 0,);
       const scenario = root.scenarioData(0,);
       const query: AccountScenarioQuery = {
-        start: TjTime.fromString("2026-07-01",),
-        end: TjTime.fromString("2026-12-31",),
+        start: D("2026-07-01",),
+        end: D("2026-12-31",),
         sortable: 0,
         numerical: 0,
         string: "",
@@ -167,12 +171,12 @@ describe("AccountScenario", () => {
   describe("query_turnover", () => {
     it("popula sortable, numerical e string", () => {
       root.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "A", 5000,),
+        new AccountCredit(PD("2026-06-15",), "A", 5000,),
       ], 0,);
       const scenario = root.scenarioData(0,);
       const query: AccountScenarioQuery = {
-        start: TjTime.fromString("2026-01-01",),
-        end: TjTime.fromString("2026-12-31",),
+        start: D("2026-01-01",),
+        end: D("2026-12-31",),
         sortable: 0,
         numerical: 0,
         string: "",
@@ -198,8 +202,8 @@ describe("AccountScenario.turnoverByType + buckets", () => {
     project = createTestProject(1,);
     // Range de um ano inteira, granularity diária (86400s), para que os
     // índices dos testes correspondam a datas previsíveis.
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", D("2026-01-01",),);
+    project.set("end", D("2026-12-31",),);
     project.set("scheduleGranularity", 86400,);
     root = new Account(project, "root", "Root", null,);
     child1 = new Account(project, "c1", "Child 1", root,);

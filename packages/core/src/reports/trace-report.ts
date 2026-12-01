@@ -27,8 +27,17 @@ import type { Material, } from "../model/material.ts";
 import type { PropertyTreeNode, } from "../model/property-tree-node.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import { Query, } from "../query/query.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import { SimpleQueryExpander, } from "../query/simple-query-expander.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  plainDateToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+  zonedDayStart,
+  zonedSecondsDiff,
+} from "../time/temporal.ts";
 import { MessageHandlerInstance, } from "../message-handler.ts";
 import type { LogicalExpression, } from "../logic/logical-expression.ts";
 import { TableColumnDefinition, } from "./table-column-definition.ts";
@@ -46,7 +55,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Table snapshot loaded from a previous run. Every row is an array of cells and
  * the first row holds the headers. Cells may be `string` (the raw CSV form) —
- * the report converts them to `TjTime`/`null` during
+ * the report converts them to `ZonedDateTime`/`null` during
  * `generateIntermediateFormat`.
  */
 export type TraceTable = unknown[][];
@@ -91,8 +100,8 @@ export class TraceReport extends ReportBase {
       // TraceReport always uses the hard-coded %Y-%m-%d for dates.
       timeFormat: "%Y-%m-%d",
       currencyFormat: this.a("currencyFormat",) as never,
-      start: this.a("start",) as TjTime,
-      end: this.a("end",) as TjTime,
+      start: queryDateFromLegacy(this.a("start",), this.project.timezone,),
+      end: queryDateFromLegacy(this.a("end",), this.project.timezone,),
       hideJournalEntry: this.a("hideJournalEntry",),
       journalMode: this.a("journalMode",) as string | null,
       journalAttributes: this.a("journalAttributes",) as string[] | null,
@@ -181,26 +190,31 @@ export class TraceReport extends ReportBase {
       this.table = [[...headers,],];
     }
 
-    // Normalizes history cells: "" → null; `YYYY-MM-DD` → TjTime.
+    // Normalizes history cells: "" → null; `YYYY-MM-DD` → ZonedDateTime.
     for (const line of this.table) {
       for (let i = 0; i < line.length; i++) {
         const cell = line[i];
         if (cell === "") {
           line[i] = null;
         } else if (typeof cell === "string" && DATE_RE.test(cell,)) {
-          line[i] = TjTime.fromString(cell,);
+          line[i] = plainDateToZonedDateTime(
+            temporal.PlainDate.from(cell,),
+            this.project.timezone,
+          );
         }
       }
     }
 
     // Row of the current date — replaces an existing one, appends otherwise.
     const ctxQuery = this.currentQuery().dup();
-    const dateTag = (this.project.get("now",) as TjTime).midnight();
+    const dateTag = zonedDayStart(
+      instantToZonedDateTime(this.project.now, this.project.timezone,),
+    );
 
     let idx = this.table.findIndex(
       (line,) =>
-        line[0] instanceof TjTime &&
-        (line[0] as TjTime).equals(dateTag,),
+        line[0] instanceof temporal.ZonedDateTime &&
+        zonedSecondsDiff(line[0] as ZonedDateTime, dateTag,) === 0,
     );
     let discColumnValues: unknown[] = discontinuedColumns > 0
       ? new Array(discontinuedColumns,).fill(null,)
@@ -234,8 +248,12 @@ export class TraceReport extends ReportBase {
       const b = l2[0];
       if (typeof a === "string") return -1;
       if (typeof b === "string") return 1;
-      if (a instanceof TjTime && b instanceof TjTime) {
-        return a.lessThan(b,) ? -1 : a.equals(b,) ? 0 : 1;
+      if (
+        a instanceof temporal.ZonedDateTime &&
+        b instanceof temporal.ZonedDateTime
+      ) {
+        const d = zonedSecondsDiff(a, b,);
+        return d < 0 ? -1 : d === 0 ? 0 : 1;
       }
       return 0;
     },);
@@ -274,7 +292,7 @@ export class TraceReport extends ReportBase {
     return html;
   }
 
-  /** Table as CSV: `TjTime` → `YYYY-MM-DD`, `null` → `''`. */
+  /** Table as CSV: `ZonedDateTime` → `YYYY-MM-DD`, `null` → `''`. */
   to_csv(): unknown[][] {
     if (!this.table) this.generateIntermediateFormat();
     const out: unknown[][] = [];
@@ -283,8 +301,8 @@ export class TraceReport extends ReportBase {
       for (const cell of line) {
         if (cell === null || cell === undefined) {
           copy.push("",);
-        } else if (cell instanceof TjTime) {
-          copy.push(cell.to_s("%Y-%m-%d",),);
+        } else if (cell instanceof temporal.ZonedDateTime) {
+          copy.push(formatTemporal(cell, "%Y-%m-%d",),);
         } else {
           copy.push(cell,);
         }

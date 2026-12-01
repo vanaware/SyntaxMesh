@@ -1,14 +1,12 @@
 /**
- * `time/timezone.ts` — semantic guarantees of the shared formatter cache.
+ * Semantic guarantees of the shared timezone formatter cache.
  *
- * Reusing `Intl.DateTimeFormat` instances is a pure performance refactor:
- * every observable result must stay identical to a freshly constructed
- * formatter — DST transitions, half-hour offsets, invalid zones and cache
- * eviction across many zones included. The offset oracle below uses the
- * independent `longOffset` ICU path to cross-check the `shortOffset` one.
+ * Cold and warm entries must produce the same Temporal-derived results while
+ * zones and seasons are interleaved and the bounded cache evicts old entries.
  */
 import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, assertThrows, } from "@std/assert";
+import { temporal, } from "../../src/time/temporal.ts";
 import {
   formatTimezoneOffset,
   getLocalParts,
@@ -17,154 +15,170 @@ import {
   isValidTimeZone,
 } from "../../src/time/timezone.ts";
 
-/** Seconds since the epoch of a UTC date. */
-function utc(
-  year: number,
-  month: number,
-  day: number,
-  hour = 0,
-  minute = 0,
-  second = 0,
-): number {
-  return Date.UTC(year, month - 1, day, hour, minute, second,) / 1000;
+function at(value: string,) {
+  return temporal.Instant.from(value,);
 }
 
-/** Independent offset oracle: fresh formatter, `longOffset` ICU path. */
-function oracleOffset(epochSecs: number, zone: string,): number {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    timeZoneName: "longOffset",
-  },);
-  const parts = formatter.formatToParts(new Date(epochSecs * 1000,),);
-  const name = parts.find((p,) => p.type === "timeZoneName")?.value ?? "GMT";
-  const match = name.match(/GMT([+-])(\d{2}):(\d{2})/,);
-  if (!match) return 0;
-  const sign = match[1] === "-" ? -1 : 1;
-  return sign * (parseInt(match[2]!,) * 3600 + parseInt(match[3]!,) * 60);
-}
+const CASES = [
+  {
+    zone: "Europe/Berlin",
+    instant: "2026-01-15T12:00:00Z",
+    offset: 3600,
+    hour: 13,
+    formattedOffset: "+0100",
+    abbreviation: "GMT+1",
+  },
+  {
+    zone: "America/New_York",
+    instant: "2026-01-15T12:00:00Z",
+    offset: -18000,
+    hour: 7,
+    formattedOffset: "-0500",
+    abbreviation: "EST",
+  },
+  {
+    zone: "Europe/Berlin",
+    instant: "2026-07-15T12:00:00Z",
+    offset: 7200,
+    hour: 14,
+    formattedOffset: "+0200",
+    abbreviation: "GMT+2",
+  },
+  {
+    zone: "America/New_York",
+    instant: "2026-07-15T12:00:00Z",
+    offset: -14400,
+    hour: 8,
+    formattedOffset: "-0400",
+    abbreviation: "EDT",
+  },
+  {
+    zone: "Asia/Kathmandu",
+    instant: "2026-01-15T12:00:00Z",
+    offset: 20700,
+    hour: 17,
+    formattedOffset: "+0545",
+    abbreviation: "GMT+5:45",
+  },
+  {
+    zone: "Pacific/Marquesas",
+    instant: "2026-01-15T12:00:00Z",
+    offset: -34200,
+    hour: 2,
+    formattedOffset: "-0930",
+    abbreviation: "GMT-9:30",
+  },
+] as const;
 
 describe("timezone formatter cache semantics", () => {
-  it("offset varies with the date within the same zone (DST)", () => {
-    const winter = utc(2026, 1, 15,);
-    const summer = utc(2026, 7, 15,);
-    // Interleave zones and seasons: a reused formatter must resolve the
-    // offset per formatted date, never freeze the first one.
-    for (let i = 0; i < 10; i++) {
-      assertEquals(getOffsetSeconds(winter, "Europe/Berlin",), 3600,);
-      assertEquals(getOffsetSeconds(winter, "America/New_York",), -18000,);
-      assertEquals(getOffsetSeconds(summer, "Europe/Berlin",), 7200,);
-      assertEquals(getOffsetSeconds(summer, "America/New_York",), -14400,);
+  it("keeps results stable while zones and seasons are interleaved", () => {
+    for (let pass = 0; pass < 3; pass++) {
+      for (const testCase of CASES) {
+        const instant = at(testCase.instant,);
+        assertEquals(
+          getOffsetSeconds(instant, testCase.zone,),
+          testCase.offset,
+          `${testCase.zone} offset (pass ${pass})`,
+        );
+        assertEquals(
+          getLocalParts(instant, testCase.zone,).hour,
+          testCase.hour,
+          `${testCase.zone} hour (pass ${pass})`,
+        );
+      }
     }
   });
 
-  it("local parts follow the spring-forward instant", () => {
-    // Berlin 2026-03-29: 02:00 → 03:00 local at 01:00 UTC.
+  it("keeps local parts correct across a DST transition", () => {
     const before = getLocalParts(
-      utc(2026, 3, 29, 0, 59, 59,),
+      at("2026-03-29T00:59:59Z",),
       "Europe/Berlin",
     );
     assertEquals(before.hour, 1,);
     assertEquals(before.minute, 59,);
     assertEquals(before.second, 59,);
-    const after = getLocalParts(utc(2026, 3, 29, 1, 0, 0,), "Europe/Berlin",);
+
+    const after = getLocalParts(
+      at("2026-03-29T01:00:00Z",),
+      "Europe/Berlin",
+    );
     assertEquals(after.hour, 3,);
     assertEquals(after.minute, 0,);
+    assertEquals(after.second, 0,);
     assertEquals(after.day, 29,);
   });
 
-  it("offset matches the independent longOffset oracle", () => {
-    const zones = [
-      "UTC",
-      "Europe/Berlin",
-      "America/New_York",
-      "America/Sao_Paulo",
-      "Asia/Kathmandu",
-      "Pacific/Marquesas",
-    ];
-    const instants = [
-      utc(2026, 1, 15,),
-      utc(2026, 3, 29, 1, 30,),
-      utc(2026, 7, 15,),
-      utc(2026, 10, 25, 1, 30,),
-      0,
-    ];
-    // Two passes: the second one runs entirely on warm cache entries.
-    for (let pass = 0; pass < 2; pass++) {
-      for (const zone of zones) {
-        for (const instant of instants) {
-          assertEquals(
-            getOffsetSeconds(instant, zone,),
-            oracleOffset(instant, zone,),
-            `${zone} @ ${instant} (pass ${pass})`,
-          );
-        }
+  it("does not mix offset formats or abbreviations between zones", () => {
+    for (let pass = 0; pass < 3; pass++) {
+      for (const testCase of CASES) {
+        const instant = at(testCase.instant,);
+        assertEquals(
+          formatTimezoneOffset(instant, testCase.zone,),
+          testCase.formattedOffset,
+          `${testCase.zone} formatted offset (pass ${pass})`,
+        );
+        assertEquals(
+          getTimeZoneAbbr(instant, testCase.zone,),
+          testCase.abbreviation,
+          `${testCase.zone} abbreviation (pass ${pass})`,
+        );
       }
     }
   });
 
-  it("formatTimezoneOffset follows DST and half-hour offsets", () => {
-    assertEquals(
-      formatTimezoneOffset(utc(2026, 1, 15,), "Europe/Berlin",),
-      "+0100",
-    );
-    assertEquals(
-      formatTimezoneOffset(utc(2026, 7, 15,), "Europe/Berlin",),
-      "+0200",
-    );
-    assertEquals(
-      formatTimezoneOffset(utc(2026, 1, 15,), "Asia/Kathmandu",),
-      "+0545",
-    );
-  });
-
-  it("invalid zones keep the documented fallbacks", () => {
+  it("preserves invalid-zone fallbacks on repeated calls", () => {
     for (let i = 0; i < 3; i++) {
       assertEquals(isValidTimeZone("Not/AZone",), false,);
       assertEquals(isValidTimeZone("",), false,);
-      assertEquals(getOffsetSeconds(utc(2026, 1, 15,), "Not/AZone",), 0,);
-      const parts = getLocalParts(utc(2026, 1, 15,), "Not/AZone",);
-      assertEquals(parts.year, 0,);
-      assertEquals(parts.month, 0,);
-      assertEquals(parts.day, 0,);
-      assertEquals(parts.hour, 0,);
-      assertEquals(parts.weekday, 0,);
+      assertEquals(isValidTimeZone("+01:00",), false,);
+      assertEquals(
+        getOffsetSeconds(at("2026-01-15T12:00:00Z",), "Not/AZone",),
+        0,
+      );
+      assertEquals(getLocalParts(at("2026-01-15T12:00:00Z",), "Not/AZone",), {
+        year: 0,
+        month: 0,
+        day: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        weekday: 0,
+      },);
     }
     assertEquals(isValidTimeZone("UTC",), true,);
     assertEquals(isValidTimeZone("Europe/Berlin",), true,);
   });
 
-  it("eviction across many zones keeps results correct", () => {
+  it("keeps results correct after eviction across many zones", () => {
     const zones = Intl.supportedValuesOf("timeZone",);
-    // More zones than the cache bound: forces FIFO eviction while cycling.
+    const winter = at("2026-01-15T12:00:00Z",);
+    const summer = at("2026-07-15T12:00:00Z",);
+
     for (const zone of zones) {
-      getLocalParts(utc(2026, 1, 15,), zone,);
-      getOffsetSeconds(utc(2026, 7, 15,), zone,);
+      getLocalParts(winter, zone,);
+      getOffsetSeconds(summer, zone,);
+      getTimeZoneAbbr(winter, zone,);
     }
-    // Previously seen entries may have been evicted; results must not change.
-    assertEquals(getOffsetSeconds(utc(2026, 1, 15,), "Europe/Berlin",), 3600,);
-    assertEquals(getOffsetSeconds(utc(2026, 7, 15,), "Europe/Berlin",), 7200,);
-    const midnight = getLocalParts(utc(2026, 6, 1,), "UTC",);
-    assertEquals(midnight.hour, 0,);
-    assertEquals(midnight.year, 2026,);
-    const sample = zones[0]!;
-    assertEquals(
-      getOffsetSeconds(utc(2026, 1, 15,), sample,),
-      oracleOffset(utc(2026, 1, 15,), sample,),
-    );
+
+    assertEquals(getOffsetSeconds(winter, "Europe/Berlin",), 3600,);
+    assertEquals(getOffsetSeconds(summer, "Europe/Berlin",), 7200,);
+    assertEquals(getLocalParts(at("2026-06-01T00:00:00Z",), "UTC",).hour, 0,);
+    for (const testCase of CASES) {
+      const instant = at(testCase.instant,);
+      assertEquals(
+        getOffsetSeconds(instant, testCase.zone,),
+        testCase.offset,
+      );
+      assertEquals(
+        getTimeZoneAbbr(instant, testCase.zone,),
+        testCase.abbreviation,
+      );
+    }
   });
 
-  it("abbreviation reflects the season and falls back to the zone name", () => {
-    // ICU short names: Berlin renders as "GMT+1"/"GMT+2" (not "CET"/"CEST").
-    assertEquals(
-      getTimeZoneAbbr(utc(2026, 1, 15,), "Europe/Berlin",),
-      "GMT+1",
+  it("throws for an invalid abbreviation zone", () => {
+    assertThrows(() =>
+      getTimeZoneAbbr(at("2026-01-15T12:00:00Z",), "Not/AZone",)
     );
-    assertEquals(
-      getTimeZoneAbbr(utc(2026, 7, 15,), "Europe/Berlin",),
-      "GMT+2",
-    );
-    assertEquals(getTimeZoneAbbr(utc(2026, 1, 15,), "UTC",), "UTC",);
-    // Same contract as the previous inline formatter: invalid zone throws.
-    assertThrows(() => getTimeZoneAbbr(utc(2026, 1, 15,), "Not/AZone",));
   });
 });

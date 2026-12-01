@@ -18,8 +18,14 @@ import { ScoreboardInterval, } from "../time/scoreboard-interval.ts";
 import { Task, } from "./task.ts";
 import { Resource, } from "./resource.ts";
 import { type Account, } from "./account.ts";
-import { TjTime, } from "../time/tj-time.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
+import {
+  durationTotal,
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
+import { formatQueryDate, } from "../query/query-date-format.ts";
 import { ChargeSet, } from "../finance/charge-set.ts";
 import { type ProjectLike, } from "./project-like.ts";
 import { CostLine, resolveAccount, } from "../accounting/attribution.ts";
@@ -56,9 +62,7 @@ function leaveBoundIdx(
   which: "start" | "end",
 ): number {
   const bound = leave.interval[which];
-  return typeof bound === "number"
-    ? bound
-    : scoreboard.dateToIdx(bound.toDate(),);
+  return typeof bound === "number" ? bound : scoreboard.dateToIdx(bound,);
 }
 
 /**
@@ -94,10 +98,10 @@ export const RESOURCE_SCENARIO_ATTRS: string[] = [
  * the two can be passed to each other without a cast at the call site.
  */
 export interface ResourceScenarioQuery {
-  /** Interval start. */
-  readonly start: TjTime | null;
-  /** Interval end. */
-  readonly end: TjTime | null;
+  /** Interval start in the project timezone. */
+  readonly start: ZonedDateTime | null;
+  /** Interval end in the project timezone. */
+  readonly end: ZonedDateTime | null;
   /** Interval start as a scoreboard slot index. */
   readonly startIdx: number | null;
   /** Interval end as a scoreboard slot index. */
@@ -178,6 +182,14 @@ export class ResourceScenario extends ScenarioData {
   /** Project owning the resource. */
   project(): ProjectLike {
     return (this.getProperty() as Resource).project as ProjectLike;
+  }
+
+  /** Reads a canonical project-zoned query bound. */
+  private queryBound(
+    query: ResourceScenarioQuery,
+    which: "start" | "end",
+  ): ZonedDateTime | null {
+    return query[which];
   }
 
   /**
@@ -567,7 +579,9 @@ export class ResourceScenario extends ScenarioData {
           `Resource ${
             (this.getProperty() as PropertyTreeNode).fullId
           } has multiple conflicting ` +
-            `bookings for ${sb.idxToDate(sbIdx,)}. The ` +
+            `bookings for ${
+              sb.idxToDate(sbIdx,).toString().replace(/:00Z$/, "Z",)
+            }. The ` +
             `conflicting tasks are ${(sb.get(sbIdx,) as Task).fullId} and ` +
             `${booking.task.fullId}.`,
           booking.sourceFileInfo,
@@ -582,7 +596,7 @@ export class ResourceScenario extends ScenarioData {
               `Resource ${
                 (this.getProperty() as PropertyTreeNode).fullId
               } has no duty at ` +
-                `${sb.idxToDate(sbIdx,)}.`,
+                `${sb.idxToDate(sbIdx,).toString().replace(/:00Z$/, "Z",)}.`,
               booking.sourceFileInfo,
             );
           }
@@ -595,7 +609,7 @@ export class ResourceScenario extends ScenarioData {
               `Resource ${
                 (this.getProperty() as PropertyTreeNode).fullId
               } is on vacation at ` +
-                `${sb.idxToDate(sbIdx,)}.`,
+                `${sb.idxToDate(sbIdx,).toString().replace(/:00Z$/, "Z",)}.`,
               booking.sourceFileInfo,
             );
           }
@@ -927,14 +941,10 @@ export class ResourceScenario extends ScenarioData {
     const appendInterval = (booking: Booking, from: number, to: number,) => {
       // Ruby (ResourceScenario.rb:705): the rebuilt intervals are date-based
       // `TimeInterval`s — not `ScoreboardInterval` (which carries indices).
-      // `Booking#to_tjp` and the scheduler expect dates. `Scoreboard#idxToDate`
-      // returns `Date` while `TimeInterval` only accepts `TjTime`, so the
-      // conversion is explicit (as in `Project#idxToDate`).
+      // `Booking#to_tjp` and the scheduler expect the scoreboard's exact Instant
+      // boundaries.
       booking.intervals.push(
-        new TimeInterval(
-          TjTime.fromDate(sb.idxToDate(from,),),
-          TjTime.fromDate(sb.idxToDate(to,),),
-        ),
+        new TimeInterval(sb.idxToDate(from,), sb.idxToDate(to,),),
       );
     };
 
@@ -1001,14 +1011,14 @@ export class ResourceScenario extends ScenarioData {
    */
   initScoreboard(): void {
     const project = (this.getProperty() as PropertyTreeNode).project;
-    const start = project.get("start",) as TjTime;
-    const end = project.get("end",) as TjTime;
+    const start = project.start!;
+    const end = project.end!;
     const granularity = project.get("scheduleGranularity",) as number;
 
     // Create scoreboard and mark all slots as non-working-time (BIT_OFF_WORK = 2).
     this.scoreboard = new Scoreboard<number | null | Task>(
-      start.toDate(),
-      end.toDate(),
+      start.toInstant(),
+      end.toInstant(),
       granularity,
       2,
     );
@@ -1439,15 +1449,11 @@ export class ResourceScenario extends ScenarioData {
   // ==================================================================
 
   /** Project with helpers beyond `ProjectLike` (to force `dateToIdx`). */
-  private projExt(): {
-    dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
-    get(name: string,): unknown;
+  private projExt(): ProjectLike & {
     accounts: { get(id: string,): unknown };
     getWorkSlots(startIdx: number, endIdx: number,): number;
   } {
-    return this.project() as unknown as {
-      dateToIdx(date: TjTime, forceIntoProject?: boolean,): number;
-      get(name: string,): unknown;
+    return this.project() as ProjectLike & {
       accounts: { get(id: string,): unknown };
       getWorkSlots(startIdx: number, endIdx: number,): number;
     };
@@ -1485,7 +1491,10 @@ export class ResourceScenario extends ScenarioData {
   /** `duties` column: tasks the resource is allocated to in the interval. */
   query_duties(query: ResourceScenarioQuery,): void {
     const list: string[] = [];
-    const iv = new TimeInterval(query.start as TjTime, query.end as TjTime,);
+    const iv = new TimeInterval(
+      this.queryBound(query, "start",)!.toInstant(),
+      this.queryBound(query, "end",)!.toInstant(),
+    );
     const resource = this.getProperty();
     for (const task of this.duties) {
       if (!task.hasResourceAllocated(this.getScenarioIdx(), iv, resource,)) {
@@ -1525,8 +1534,8 @@ export class ResourceScenario extends ScenarioData {
   query_effortdone(query: ResourceScenarioQuery,): void {
     const p = this.projExt();
     const effort = this.getEffectiveWork(
-      p.dateToIdx(this.project().get("start",) as TjTime, false,),
-      p.dateToIdx(this.project().get("now",) as TjTime,),
+      p.dateToIdx(this.project().start!, false,),
+      p.dateToIdx(this.project().now,),
       query.scopeProperty as Task | null,
     );
     query.sortable = query.numerical = effort;
@@ -1537,8 +1546,8 @@ export class ResourceScenario extends ScenarioData {
   query_effortleft(query: ResourceScenarioQuery,): void {
     const p = this.projExt();
     const effort = this.getEffectiveWork(
-      p.dateToIdx(this.project().get("now",) as TjTime,),
-      p.dateToIdx(this.project().get("end",) as TjTime, false,),
+      p.dateToIdx(this.project().now,),
+      p.dateToIdx(this.project().end!, false,),
       query.scopeProperty as Task | null,
     );
     query.sortable = query.numerical = effort;
@@ -1581,7 +1590,11 @@ export class ResourceScenario extends ScenarioData {
         headcount += typeof q.numerical === "number" ? q.numerical : 0;
       }
     } else {
-      if (this.employed(this.projExt().dateToIdx(query.start as TjTime,),)) {
+      if (
+        this.employed(
+          this.projExt().dateToIdx(this.queryBound(query, "start",)!,),
+        )
+      ) {
         headcount += Math.round((this.a("efficiency",) as number) ?? 1,);
       }
     }
@@ -1649,18 +1662,24 @@ export class ResourceScenario extends ScenarioData {
     const timeFormat = project.get("timeFormat",) as string | undefined;
     const dailyWorkingHours = (project.get("dailyWorkingHours",) as number) ??
       8;
-    const start = query.start ?? project.idxToDate(query.startIdx ?? 0,);
-    const end = query.end ?? project.idxToDate(query.endIdx ?? 0,);
+    const start = this.queryBound(query, "start",) ??
+      project.idxToDate(query.startIdx ?? 0,);
+    const end = this.queryBound(query, "end",) ??
+      project.idxToDate(query.endIdx ?? 0,);
     const ivList = this.collectLeaveIntervals(
-      new TimeInterval(start, end,),
+      new TimeInterval(start.toInstant(), end.toInstant(),),
       "annual",
     );
     const list: string[] = [];
     for (const iv of ivList) {
       // The interval spans at most one working day: we list the date of the
       // day and how much of it was taken (1.0 = whole day, 0.5 = half day).
-      const day = iv.start.to_s(timeFormat,);
-      const days = iv.duration() / (60 * 60 * dailyWorkingHours);
+      const day = formatQueryDate(
+        instantToZonedDateTime(iv.start, project.timezone,),
+        timeFormat,
+      );
+      const days = durationTotal(iv.duration(), "seconds",) /
+        (60 * 60 * dailyWorkingHours);
       list.push(`${day} (${days.toFixed(1,)})`,);
     }
     query.assignList(list,);
@@ -1672,8 +1691,8 @@ export class ResourceScenario extends ScenarioData {
    */
   query_annualleavebalance(query: ResourceScenarioQuery,): void {
     if (!(this.getProperty() as PropertyTreeNode).leaf()) return;
-    const start = query.start;
-    const end = query.end;
+    const start = this.queryBound(query, "start",);
+    const end = this.queryBound(query, "end",);
     if (!start || !end) return;
     const leave = this.getLeave(
       query.startIdx ?? 0,
@@ -1683,7 +1702,11 @@ export class ResourceScenario extends ScenarioData {
     const allowances = (this.a("leaveallowances",) as
       | LeaveAllowanceList
       | null) ?? new LeaveAllowanceList();
-    const allowanceSlots = allowances.balance("annual", start, end,);
+    const allowanceSlots = allowances.balance(
+      "annual",
+      start.toPlainDate(),
+      end.toPlainDate(),
+    );
     const allowance = this.project().slotsToDays(allowanceSlots,);
     const val = allowance - leave;
     query.sortable = query.numerical = val;

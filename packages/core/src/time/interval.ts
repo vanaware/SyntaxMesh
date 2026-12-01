@@ -1,8 +1,18 @@
-import { TjArgumentError, } from "./tj-time.ts";
-import { TjTime, } from "./tj-time.ts";
+import { TjArgumentError, } from "../model/errors.ts";
+import { type Instant, temporal, } from "./temporal.ts";
 
 /** Values an {@link Interval} can hold. */
-export type Comparable = number | Date | TjTime;
+export type Comparable = number | Instant;
+
+/** Tells whether a value is a supported interval bound. */
+function isComparable(value: unknown,): value is Comparable {
+  return typeof value === "number" || value instanceof temporal.Instant;
+}
+
+/** Tells whether two validated bounds have the same runtime kind. */
+function hasSameKind(a: unknown, b: unknown,): boolean {
+  return typeof a === typeof b;
+}
 
 /**
  * Interval — closed-open range `[start, end)` of comparable values.
@@ -39,9 +49,15 @@ export class Interval<T extends Comparable,> {
    *
    * @param start First value of the range.
    * @param end Value that closes the range (exclusive).
-   * @throws TjArgumentError When `end` is lower than `start`.
+   * @throws TjArgumentError When the bounds are unsupported, mixed, or reversed.
    */
   constructor(start: T, end: T,) {
+    if (
+      !isComparable(start,) || !isComparable(end,) ||
+      !hasSameKind(start, end,)
+    ) {
+      throw new TjArgumentError("Class mismatch",);
+    }
     if (this._lt(end, start,)) {
       throw new TjArgumentError(`Invalid interval (${start} - ${end})`,);
     }
@@ -86,6 +102,7 @@ export class Interval<T extends Comparable,> {
    * @returns The intersection, or `null` when they do not overlap.
    */
   intersection(other: Interval<T>,): Interval<T> | null {
+    this.checkClass(other,);
     const newStart = this._gt(this.start, other.start,)
       ? this.start
       : other.start;
@@ -108,6 +125,7 @@ export class Interval<T extends Comparable,> {
    * @returns The merged interval, or this one when they do not touch.
    */
   combine(iv: Interval<T>,): Interval<T> {
+    this.checkClass(iv,);
     if (this._equals(iv.end, this.start,)) {
       return new Interval(iv.start, this.end,);
     }
@@ -125,6 +143,7 @@ export class Interval<T extends Comparable,> {
    *   ends before this one starts, and `0` when they overlap.
    */
   compareTo(iv: Interval<T>,): -1 | 0 | 1 {
+    this.checkClass(iv,);
     if (this._lt(this.end, iv.start,)) {
       return -1;
     }
@@ -141,6 +160,7 @@ export class Interval<T extends Comparable,> {
    * @returns `true` when start and end are equal.
    */
   equals(iv: Interval<T>,): boolean {
+    this.checkClass(iv,);
     return this._equals(this.start, iv.start,) &&
       this._equals(this.end, iv.end,);
   }
@@ -156,76 +176,78 @@ export class Interval<T extends Comparable,> {
   }
 
   /**
-   * Rejects values whose class does not match the interval.
+   * Rejects values whose class or bound kind does not match the interval.
    *
    * @param arg Value to test.
-   * @throws TjArgumentError When the class does not match.
+   * @throws TjArgumentError When the class or bound kind does not match.
    */
   private checkClass(arg: unknown,): void {
     if (arg instanceof Interval) {
-      if (this.constructor !== arg.constructor) {
+      if (
+        this.constructor !== arg.constructor ||
+        !isComparable(arg.start,) || !isComparable(arg.end,) ||
+        !hasSameKind(this.start, arg.start,) ||
+        !hasSameKind(this.start, arg.end,)
+      ) {
         throw new TjArgumentError("Class mismatch",);
       }
-    } else if (
-      typeof arg !== "number" && !(arg instanceof Date) &&
-      !(arg instanceof TjTime)
-    ) {
+    } else if (!isComparable(arg,) || !hasSameKind(this.start, arg,)) {
       throw new TjArgumentError("Class mismatch",);
     }
   }
 
   /**
-   * Less-than comparison that works for number, Date and TjTime.
+   * Less-than comparison that works for number and Instant bounds.
    *
    * @param a Left value.
    * @param b Right value.
    * @returns `true` when `a` is lower than `b`.
    */
   private _lt(a: T, b: T,): boolean {
-    if (a instanceof TjTime) {
-      return a.lessThan(b as TjTime,);
+    if (a instanceof temporal.Instant) {
+      return temporal.Instant.compare(a, b as Instant,) < 0;
     }
     return a < b;
   }
 
   /**
-   * Less-than-or-equal comparison that works for number, Date and TjTime.
+   * Less-than-or-equal comparison that works for number and Instant bounds.
    *
    * @param a Left value.
    * @param b Right value.
    * @returns `true` when `a` is lower than or equal to `b`.
    */
   private _lte(a: T, b: T,): boolean {
-    if (a instanceof TjTime) {
-      return a.lessThanOrEqual(b as TjTime,);
+    if (a instanceof temporal.Instant) {
+      return temporal.Instant.compare(a, b as Instant,) <= 0;
     }
     return a <= b;
   }
 
   /**
-   * Greater-than comparison that works for number, Date and TjTime.
+   * Greater-than comparison that works for number and Instant bounds.
    *
    * @param a Left value.
    * @param b Right value.
    * @returns `true` when `a` is greater than `b`.
    */
   private _gt(a: T, b: T,): boolean {
-    if (a instanceof TjTime) {
-      return a.greaterThan(b as TjTime,);
+    if (a instanceof temporal.Instant) {
+      return temporal.Instant.compare(a, b as Instant,) > 0;
     }
     return a > b;
   }
 
   /**
-   * Equality comparison that works for number, Date and TjTime.
+   * Equality comparison that works for number and Instant bounds.
    *
    * @param a Left value.
    * @param b Right value.
    * @returns `true` when the values are equal.
    */
   private _equals(a: T, b: T,): boolean {
-    if (a instanceof TjTime) {
-      return a.equals(b as TjTime,);
+    if (a instanceof temporal.Instant) {
+      return temporal.Instant.compare(a, b as Instant,) === 0;
     }
     return a === b;
   }

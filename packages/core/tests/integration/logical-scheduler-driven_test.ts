@@ -36,15 +36,15 @@ import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { LogicalFunction, } from "../../src/logic/logical-function.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { LogicalOperation, } from "../../src/logic/logical-operation.ts";
 import { Query, } from "../../src/query/query.ts";
+import { parseTjDate, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
 
 /** Modelo agendável mínimo: 1 recurso full-time, 1 tarefa de 2 dias (16h). */
 function schedulableModel(): {
@@ -113,7 +113,7 @@ describe("G1.4 — scheduler-driven (Complemento Fase 11)", () => {
       // Recurso nu (sem workinghours) fica disponível 24h/dia, então as 16h
       // de esforço caem dentro de 2026-01-01 e `end.toString()` colapsa para
       // o mesmo dia. Usa-se a janela [01-01, 01-02) para cobrir a agenda.
-      const start = task.getForScenario("start", 0,) as TjTime;
+      const start = task.getForScenario("start", 0,) as ZonedDateTime;
       assertEquals(
         evalFn(
           project,

@@ -22,7 +22,7 @@ import { JournalEntry, } from "../src/model/journal.ts";
 import type { Project, } from "../src/model/project.ts";
 import { MessageHandlerInstance, } from "../src/message-handler.ts";
 import { TaskJuggler, } from "../src/taskjuggler.ts";
-import { TjTime, } from "../src/time/tj-time.ts";
+import { parseTjDate, } from "../src/time/temporal.ts";
 import { TimeSheet, } from "../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../src/timesheet/time-sheet-record.ts";
 import { fakeOpfs, } from "./helpers/fake-opfs.ts";
@@ -160,7 +160,7 @@ describe("TaskJuggler.checkTimeSheet (18.12.1–18.12.4)", () => {
     f.project.journal.addEntry(
       new JournalEntry(
         f.project.journal,
-        TjTime.fromString("2026-01-15",),
+        parseTjDate("2026-01-15", "UTC",),
         "Entrada antiga",
         f.effortTask,
       ),
@@ -252,7 +252,7 @@ describe("TaskJuggler.checkStatusSheet (18.12.5–18.12.6)", () => {
     f.project.journal.addEntry(
       new JournalEntry(
         f.project.journal,
-        TjTime.fromString("2026-01-15",),
+        parseTjDate("2026-01-15", "UTC",),
         "Entrada preservada",
         f.effortTask,
       ),

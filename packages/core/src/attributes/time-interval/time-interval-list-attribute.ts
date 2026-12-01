@@ -8,14 +8,14 @@ import { type PropertyLike, } from "../../model/property-like.ts";
 import { type AttributeContainer, } from "../attribute-container.ts";
 import { type AttributeDefinition, } from "../attribute-definition.ts";
 import { ListAttributeBase, } from "../list-attribute-base.ts";
+import { TimeInterval, } from "../../time/time-interval.ts";
 
 /**
  * Time interval list attribute.
  *
  * @see docs/taskjuggler/lib/taskjuggler/Attributes.rb:TimeIntervalListAttribute
  */
-export class TimeIntervalListAttribute
-  extends ListAttributeBase<{ to_s(): string }> {
+export class TimeIntervalListAttribute extends ListAttributeBase<TimeInterval> {
   /**
    * Attribute type ID for TimeIntervalListAttribute.
    */

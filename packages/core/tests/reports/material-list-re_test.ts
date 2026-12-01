@@ -16,12 +16,12 @@ import { Material, } from "../../src/model/material.ts";
 import { Task, } from "../../src/model/task.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { CostEvent, } from "../../src/model/cost-event.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
 import type { ReportTableLine, } from "../../src/reports/report-table-line.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Colunas padrão do materialreport (espelha `parser/rules/report.ts`). */
 function defaultColumns(): TableColumnDefinition[] {
@@ -43,8 +43,8 @@ function makeReport(
 ): Report {
   const report = new Report(project, "mr", "mr", null,);
   report.typeSpec = "materialreport" as never;
-  report.set("start", TjTime.fromString(start,),);
-  report.set("end", TjTime.fromString(end,),);
+  report.set("start", parseTjDate(start, "UTC",),);
+  report.set("end", parseTjDate(end, "UTC",),);
   report.set("scenarios", [0,],);
   report.set("columns", columns,);
   project.reportContexts.push(new ReportContext(project, report,),);
@@ -251,8 +251,8 @@ describe("MaterialListRE (14C.1.4)", () => {
   describe("agregação por período (14C.1.6)", () => {
     function addTask(id: string, start: string, end: string,): Task {
       const task = new Task(project, id, id, null,);
-      task.setForScenario("start", TjTime.fromString(start,), 0,);
-      task.setForScenario("end", TjTime.fromString(end,), 0,);
+      task.setForScenario("start", parseTjDate(start, "UTC",), 0,);
+      task.setForScenario("end", parseTjDate(end, "UTC",), 0,);
       task.setForScenario(
         "materialallocations",
         [new MaterialAllocation(steel, 100, "distributed",),],

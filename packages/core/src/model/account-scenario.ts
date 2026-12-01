@@ -4,7 +4,11 @@ import { type AttributeBase, } from "../attributes/attribute-base.ts";
 import { type Account, } from "./account.ts";
 import { type ProjectLike, } from "./project-like.ts";
 import { type AccountCredit, } from "../finance/account-credit.ts";
-import { type TjTime, } from "../time/tj-time.ts";
+import {
+  type Instant,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import { PropertyTreeNode, } from "./property-tree-node.ts";
 import { TjInternalError, } from "./errors.ts";
 import { Material, } from "./material.ts";
@@ -31,9 +35,9 @@ import { createCostEvent, } from "../accounting/cost-event.ts";
  */
 export interface AccountScenarioQuery {
   /** Report interval start. */
-  readonly start: TjTime;
+  readonly start: ZonedDateTime | Instant;
   /** Report interval end. */
-  readonly end: TjTime;
+  readonly end: ZonedDateTime | Instant;
   /** Value used when the column is sorted. */
   sortable: number;
   /** Value used when the column is aggregated. */
@@ -124,10 +128,13 @@ export class AccountScenario extends ScenarioData {
     if (credits && credits.length > 0) {
       const project =
         (this.property as PropertyLike & { project: ProjectLike }).project;
-      const startDate = project.idxToDate(startIdx,);
-      const endDate = project.idxToDate(endIdx,);
+      const startDate = project.idxToDate(startIdx,).toPlainDate();
+      const endDate = project.idxToDate(endIdx,).toPlainDate();
       for (const credit of credits) {
-        if (startDate <= credit.date && credit.date < endDate) {
+        if (
+          temporal.PlainDate.compare(startDate, credit.date,) <= 0 &&
+          temporal.PlainDate.compare(credit.date, endDate,) < 0
+        ) {
           amount += credit.amount;
         }
       }
@@ -362,7 +369,17 @@ export class AccountScenario extends ScenarioData {
         if (!booking.overlapsPeriod(startDate, endDate,)) continue;
         value = booking.costInPeriod(startDate, endDate,);
       } else {
-        if (!(startDate <= booking.date && booking.date < endDate)) continue;
+        if (
+          !(temporal.PlainDate.compare(
+                startDate.toPlainDate(),
+                booking.date,
+              ) <=
+              0 &&
+            temporal.PlainDate.compare(
+                booking.date,
+                endDate.toPlainDate(),
+              ) < 0)
+        ) continue;
         value = booking.cost();
       }
       if (value === 0) continue;

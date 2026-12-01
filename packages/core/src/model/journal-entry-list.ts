@@ -16,7 +16,7 @@
  * @see docs/syntaxmesh/decisoes/029-journal-alertlevel.md
  */
 
-import type { TjTime, } from "../time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../time/temporal.ts";
 import type { JournalEntry, } from "./journal.ts";
 
 /** Attributes accepted by `setSorting` (`JournalEntryList::SortingAttributes`). */
@@ -131,13 +131,16 @@ export class JournalEntryList {
    * An absent/`null` `date` returns the most recent group (see the divergences
    * at the top). The result comes back sorted as well, as in Ruby.
    */
-  last(date: TjTime | null = null,): JournalEntryList {
+  last(date: ZonedDateTime | null = null,): JournalEntryList {
     this.sort();
     // Cut-off date: that of the last entry still before `date`.
-    let cut: TjTime | null = null;
+    let cut: ZonedDateTime | null = null;
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const d = this.entries[i]!.date;
-      if (date === null || d.compareTo(date,) <= 0) {
+      if (
+        date === null ||
+        temporal.Instant.compare(d.toInstant(), date.toInstant(),) <= 0
+      ) {
         cut = d;
         break;
       }
@@ -148,7 +151,11 @@ export class JournalEntryList {
     // stable; JS `Array#sort` is, so we avoid depending on the sorting step to
     // resolve date ties).
     for (const e of this.entries) {
-      if (e.date.compareTo(cut,) === 0) result.push(e,);
+      if (
+        temporal.Instant.compare(e.date.toInstant(), cut.toInstant(),) === 0
+      ) {
+        result.push(e,);
+      }
     }
     return result.sort();
   }
@@ -177,8 +184,12 @@ export class JournalEntryList {
     this.entries.sort((a, b,) => {
       for (const [attr, direction,] of this.sortBy) {
         let res = 0;
-        if (attr === "date") res = a.date.compareTo(b.date,);
-        else if (attr === "alert") res = a.alertLevel - b.alertLevel;
+        if (attr === "date") {
+          res = temporal.Instant.compare(
+            a.date.toInstant(),
+            b.date.toInstant(),
+          );
+        } else if (attr === "alert") res = a.alertLevel - b.alertLevel;
         else res = (seq.get(a,) ?? 0) - (seq.get(b,) ?? 0);
         res *= direction;
         if (res !== 0) return res;

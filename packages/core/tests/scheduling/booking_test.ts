@@ -6,7 +6,7 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Booking, Overtime, Sloppy, } from "../../src/scheduling/booking.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { SourceFileInfo, } from "../../src/source-file-info.ts";
 
 describe("Booking", () => {
@@ -36,8 +36,11 @@ describe("Booking", () => {
 
   describe("constructor", () => {
     it("cria Booking com resource, task e intervals", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       assertEquals(booking.resource, r1,);
       assertEquals(booking.task, t1,);
@@ -48,11 +51,14 @@ describe("Booking", () => {
     });
 
     it("aceita múltiplos intervals", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv1 = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv1 = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const iv2 = new TimeInterval(
-        sbStart.addSeconds(86400,),
-        sbStart.addSeconds(172800,),
+        sbStart.add({ hours: 24, },),
+        sbStart.add({ hours: 48, },),
       );
       const booking = new Booking(r1, t1, [iv1, iv2,],);
       assertEquals(booking.intervals.length, 2,);
@@ -61,15 +67,21 @@ describe("Booking", () => {
 
   describe("sourceFileInfo", () => {
     it("é null por padrão", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       assertEquals(booking.sourceFileInfo, null,);
     });
 
     it("pode ser definido", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       booking.sourceFileInfo = new SourceFileInfo("test.tjp", 1, 0,);
       assertEquals(
@@ -81,15 +93,21 @@ describe("Booking", () => {
 
   describe("overtime", () => {
     it("é 0 por padrão", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       assertEquals(booking.overtime, 0,);
     });
 
     it("pode ser definido", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       booking.overtime = 2 as Overtime;
       assertEquals(booking.overtime, 2,);
@@ -98,15 +116,21 @@ describe("Booking", () => {
 
   describe("sloppy", () => {
     it("é 0 por padrão", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       assertEquals(booking.sloppy, 0,);
     });
 
     it("pode ser definido", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       booking.sloppy = 1 as Sloppy;
       assertEquals(booking.sloppy, 1,);
@@ -115,8 +139,11 @@ describe("Booking", () => {
 
   describe("to_s", () => {
     it("retorna resource.fullId seguido dos intervals", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       const result = booking.to_s();
       assert(
@@ -126,11 +153,14 @@ describe("Booking", () => {
     });
 
     it("formata múltiplos intervals com vírgula", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv1 = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv1 = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const iv2 = new TimeInterval(
-        sbStart.addSeconds(86400,),
-        sbStart.addSeconds(172800,),
+        sbStart.add({ hours: 24, },),
+        sbStart.add({ hours: 48, },),
       );
       const booking = new Booking(r1, t1, [iv1, iv2,],);
       const result = booking.to_s();
@@ -143,8 +173,11 @@ describe("Booking", () => {
 
   describe("to_tjp", () => {
     it("usa task.fullId quando taskMode é true", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       const result = booking.to_tjp(true,);
       assert(
@@ -154,8 +187,11 @@ describe("Booking", () => {
     });
 
     it("usa resource.fullId quando taskMode é false", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       const result = booking.to_tjp(false,);
       assert(
@@ -164,9 +200,23 @@ describe("Booking", () => {
       );
     });
 
+    it("formata o início no timezone explícito do projeto", () => {
+      project.set("timezone", "America/Sao_Paulo",);
+      const start = temporal.Instant.from("2024-01-01T00:30:00Z",);
+      const iv = new TimeInterval(start, start.add({ hours: 24, },),);
+      const booking = new Booking(r1, t1, [iv,],);
+      assertEquals(
+        booking.to_tjp(false,),
+        "r1 2023-12-31 + 24h { overtime 2 }",
+      );
+    });
+
     it("inclui overtime no final", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const booking = new Booking(r1, t1, [iv,],);
       const result = booking.to_tjp(false,);
       assert(
@@ -176,11 +226,14 @@ describe("Booking", () => {
     });
 
     it("separa múltiplos intervals com vírgula e nova linha", () => {
-      const sbStart = TjTime.fromDate(new Date("2024-01-01",),);
-      const iv1 = new TimeInterval(sbStart, sbStart.addSeconds(86400,),);
+      const sbStart = temporal.Instant.from("2024-01-01T00:00:00Z",);
+      const iv1 = new TimeInterval(
+        sbStart,
+        sbStart.add({ hours: 24, },),
+      );
       const iv2 = new TimeInterval(
-        sbStart.addSeconds(86400,),
-        sbStart.addSeconds(172800,),
+        sbStart.add({ hours: 24, },),
+        sbStart.add({ hours: 48, },),
       );
       const booking = new Booking(r1, t1, [iv1, iv2,],);
       const result = booking.to_tjp(false,);

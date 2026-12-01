@@ -25,11 +25,11 @@
  * @see docs/syntaxmesh/fases/fase-11-logical-gaps-tarefas.md §11.G.D.1
  * @see debug/schedule_probe.ts — a ferramenta que originou estes valores.
  */
-import { assert, assertEquals, } from "@std/assert";
-import { describe, it, } from "@std/testing/bdd";
+import { assert, assertEquals, assertInstanceOf, } from "@std/assert";
+import { beforeAll, describe, it, } from "@std/testing/bdd";
 import { parseProject, } from "../parser/parse-helper.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { instantToZonedDateTime, temporal, } from "../../src/time/temporal.ts";
 import type { Project, } from "../../src/model/project.ts";
 import type { Task, } from "../../src/model/task.ts";
 import type { TaskScenario, } from "../../src/model/task-scenario.ts";
@@ -52,7 +52,11 @@ function findTask(project: Project, fullId: string,): Task | null {
 }
 
 /** Roda parse → schedule; retorna o projeto e a lista de erros pós-schedule. */
-function parseAndSchedule(text: string,): {
+function parseAndSchedule(
+  text: string,
+  timezone: string,
+  nowDate: string,
+): {
   project: Project;
   threw: Error | null;
   scheduleErrors: number;
@@ -61,6 +65,12 @@ function parseAndSchedule(text: string,): {
   assert(out.threw === null, `parse lançou: ${out.threw?.message}`,);
   assert(out.result instanceof Object, "parse não devolveu Project",);
   const project = out.result as Project;
+  assertEquals(project.timezone, timezone,);
+  assertInstanceOf(project.now, temporal.Instant,);
+  assertEquals(
+    instantToZonedDateTime(project.now, timezone,).toPlainDate().toString(),
+    nowDate,
+  );
 
   MessageHandlerInstance.instance.messages.length = 0;
   MessageHandlerInstance.instance.errors = 0;
@@ -86,9 +96,12 @@ function checkScheduledTasksHaveDates(project: Project,): string[] {
     const task = n as Task;
     const sc = task.scenarioData(0,) as TaskScenario;
     if (!task.getForScenario("scheduled", 0,)) continue;
-    const start = task.getForScenario("start", 0,);
-    const end = task.getForScenario("end", 0,);
-    if (!(start instanceof TjTime) || !(end instanceof TjTime)) {
+    const start = sc.start;
+    const end = sc.end;
+    if (
+      !(start instanceof temporal.ZonedDateTime) ||
+      !(end instanceof temporal.ZonedDateTime)
+    ) {
       offenders.push(
         `${task.fullId}: start=${String(start,)} end=${String(end,)} ` +
           `(durationType=${sc.durationType()})`,
@@ -100,16 +113,24 @@ function checkScheduledTasksHaveDates(project: Project,): string[] {
 
 /** Data ISO (YYYY-MM-DD) do atributo `start`/`end`, ou `<null>`. */
 function dateOf(task: Task, attr: "start" | "end",): string {
-  const v = task.getForScenario(attr, 0,) as TjTime | null;
-  return v instanceof TjTime ? v.toString().slice(0, 10,) : "<null>";
+  const scenario = task.scenarioData(0,) as TaskScenario;
+  const value = attr === "start" ? scenario.start : scenario.end;
+  return value?.toPlainDate().toString() ?? "<null>";
 }
 
 describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => {
-  // O parser/scanner de datas usa o fuso global; fixamos UTC para bater com
-  // `tj3` real e com os golden tests existentes.
-  const prevTz = Deno.env.get("TZ",);
-  Deno.env.set("TZ", "UTC",);
-  TjTime.setTimeZone("UTC",);
+  // Os fixtures declaram `now`; o timezone vem do projeto (UTC por padrão).
+  const mweNow: Record<string, string> = {
+    mwe001: "2024-06-01",
+    mwe002: "2024-07-15",
+    mwe003: "2024-07-01",
+    mwe004: "2024-09-15",
+    mwe005: "2024-09-01",
+    mwe006: "2024-10-15",
+    mwe007: "2024-11-01",
+    mwe008: "2024-12-01",
+    mwe009: "2024-12-01",
+  };
 
   // ─── D.1.2 · Os 9 MWEs agendam sem exceção e datas coerentes ───
   const mweList = [
@@ -124,9 +145,50 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
     "mwe009",
   ] as const;
 
+  type ScheduledFixture = ReturnType<typeof parseAndSchedule>;
+  const fixtures = new Map<string, ScheduledFixture>();
+  const fixture = (key: string,): ScheduledFixture => {
+    const value = fixtures.get(key,);
+    assert(value, `fixture ${key} não inicializado`,);
+    return value;
+  };
+
+  beforeAll(() => {
+    // The legacy parser still mutates its process-global timezone when it reads
+    // `timezone`. Parse every UTC fixture first and the Paris fixture last until
+    // the parser receives its explicit temporal context in task 25.7.
+    for (const mwe of mweList) {
+      if (mwe === "mwe004") continue;
+      fixtures.set(
+        mwe,
+        parseAndSchedule(readMWE(mwe,), "UTC", mweNow[mwe]!,),
+      );
+    }
+    fixtures.set(
+      "mwe001:pt-BR",
+      parseAndSchedule(
+        readMWE("mwe001", "pt-BR",),
+        "UTC",
+        mweNow.mwe001!,
+      ),
+    );
+    fixtures.set(
+      "mwe001:es",
+      parseAndSchedule(readMWE("mwe001", "es",), "UTC", mweNow.mwe001!,),
+    );
+    fixtures.set(
+      "mwe004",
+      parseAndSchedule(
+        readMWE("mwe004",),
+        "Europe/Paris",
+        mweNow.mwe004!,
+      ),
+    );
+  },);
+
   for (const mwe of mweList) {
     it(`${mwe}: parse → schedule sem exceção; tasks datadas`, () => {
-      const { project, threw, } = parseAndSchedule(readMWE(mwe,),);
+      const { project, threw, } = fixture(mwe,);
       assert(threw === null, `${mwe} schedule lançou: ${threw?.message}`,);
       const offenders = checkScheduledTasksHaveDates(project,);
       assertEquals(
@@ -139,8 +201,6 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
   // ─── D.1.2 · mwe004 é o caso rico: milestones + containers + financeiro ──
   describe("mwe004: datas batem com o tj3 real (milestones + containers)", () => {
-    const { project, } = parseAndSchedule(readMWE("mwe004",),);
-
     const casos: Array<[string, string, string,]> = [
       // fullId, start esperado, end esperado (conforme `tj3` real).
       ["AcSo", "2024-08-01", "2024-10-16",],
@@ -156,6 +216,7 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
     for (const [fullId, expectedStart, expectedEnd,] of casos) {
       it(`${fullId}: start=${expectedStart} end=${expectedEnd}`, () => {
+        const { project, } = fixture("mwe004",);
         const task = findTask(project, fullId,);
         assert(task, `task ${fullId} não encontrada`,);
         assertEquals(dateOf(task, "start",), expectedStart,);
@@ -166,8 +227,8 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
   // ─── D.1.3 · mwe001 pt-BR agenda com as mesmas datas do inglês ───
   it("mwe001 pt-BR: datas equivalentes ao en", () => {
-    const en = parseAndSchedule(readMWE("mwe001",),).project;
-    const pt = parseAndSchedule(readMWE("mwe001", "pt-BR",),).project;
+    const en = fixture("mwe001",).project;
+    const pt = fixture("mwe001:pt-BR",).project;
     for (const id of ["main.t1", "main.t2", "main.t3",] as const) {
       const tEn = findTask(en, id,)!;
       const tPt = findTask(pt, id,)!;
@@ -179,8 +240,8 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
   // ─── D.1.4 · mwe001 es agenda com as mesmas datas do inglês ───
   it("mwe001 es: datas equivalentes ao en", () => {
-    const en = parseAndSchedule(readMWE("mwe001",),).project;
-    const es = parseAndSchedule(readMWE("mwe001", "es",),).project;
+    const en = fixture("mwe001",).project;
+    const es = fixture("mwe001:es",).project;
     for (const id of ["main.t1", "main.t2", "main.t3",] as const) {
       const tEn = findTask(en, id,)!;
       const tEs = findTask(es, id,)!;
@@ -192,7 +253,7 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
   // ─── D.1.2 · mwe007 tem milestone sintomático do fix markAsMilestone ───
   it("mwe007: project.t3 é milestone (start == end) pós-fix", () => {
-    const { project, } = parseAndSchedule(readMWE("mwe007",),);
+    const { project, } = fixture("mwe007",);
     const t3 = findTask(project, "project.t3",)!;
     assert(t3, "project.t3 existe",);
     const start = dateOf(t3, "start",);
@@ -203,14 +264,10 @@ describe("G4 — parser → schedule end-to-end (Fase 11-Gaps, Bloco D)", () => 
 
   // ─── D.1.2 · mwe003 milestone `deliverable.m1` em 2024-07-05 ───
   it("mwe003: deliverable.m1 é milestone (start == end)", () => {
-    const { project, } = parseAndSchedule(readMWE("mwe003",),);
+    const { project, } = fixture("mwe003",);
     const m1 = findTask(project, "deliverable.m1",)!;
     assert(m1, "deliverable.m1 existe",);
     assertEquals(dateOf(m1, "start",), dateOf(m1, "end",),);
     assertEquals(dateOf(m1, "start",), "2024-07-05",);
   });
-
-  // Restaura o fuso para não contaminar outros arquivos de teste.
-  if (prevTz === undefined) Deno.env.delete("TZ",);
-  else Deno.env.set("TZ", prevTz,);
 });

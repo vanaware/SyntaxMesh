@@ -28,10 +28,11 @@ import {
   SheetHandlerBase,
   sprintf,
 } from "../../src/sheets/sheet-handler-base.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { fakeOpfs, } from "../helpers/fake-opfs.ts";
 
-/** Relógio fixo: `Date` e o nome do `.eml` ficam determinísticos. */
-const FIXED_NOW = new Date("2026-05-18T10:00:00Z",);
+/** Relógio fixo (Instant UTC): o nome do `.eml` e o timestamp ficam determinísticos. */
+const FIXED_NOW = temporal.Instant.from("2026-05-18T10:00:00Z",);
 
 /** Handler com `senderEmail` e relógio fixos — base dos testes de email. */
 function makeHandler(appName = "tj3ts_sender",): SheetHandlerBase {
@@ -246,7 +247,7 @@ describe("SheetHandlerBase", () => {
     assertEquals(handler.logEntries.length, 1,);
     const entry = handler.logEntries[0];
     assert(entry !== undefined,);
-    assertEquals(entry.timestamp, FIXED_NOW.toISOString(),);
+    assertEquals(entry.timestamp, FIXED_NOW.toString(),);
     assertEquals(entry.type, "INFO",);
     assertEquals(store.files.size, 0,);
     assertEquals(MessageHandlerInstance.instance.messages.length, 0,);

@@ -20,9 +20,9 @@ import { type RichTextIntermediate, } from "../../src/richtext/rich-text-interme
 import { XMLElement, } from "../../src/xml/xml-element.ts";
 import type { XMLElementLike, } from "../../src/xml/xml-element-like.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { type OpenNodes, ReportBase, } from "../../src/reports/report-base.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Subclasse concreta para exercitar a base abstrata + expor protegidos. */
 class TestReport extends ReportBase {
@@ -201,8 +201,8 @@ describe("ReportBase (14.3)", () => {
       const plain = new Task(project, "plain", "Plain", null,);
       const res = new Resource(project, "r", "R", null,);
       report.force("scenarios", [0,],);
-      report.set("start", TjTime.fromString("2026-01-01",),);
-      report.set("end", TjTime.fromString("2026-06-30",),);
+      report.set("start", parseTjDate("2026-01-01", "UTC",),);
+      report.set("end", parseTjDate("2026-06-30", "UTC",),);
       // Somente `task` responde ao recurso.
       (task as unknown as {
         hasResourceAllocated(
@@ -233,8 +233,8 @@ describe("ReportBase (14.3)", () => {
       const task = new Task(project, "task", "Task", null,);
       const res = new Resource(project, "r", "R", null,);
       report.force("scenarios", [0,],);
-      report.set("start", TjTime.fromString("2026-01-01",),);
-      report.set("end", TjTime.fromString("2026-06-30",),);
+      report.set("start", parseTjDate("2026-01-01", "UTC",),);
+      report.set("end", parseTjDate("2026-06-30", "UTC",),);
       const rb = new TestReport(report,);
       const list = new PropertyList<Task>(project.tasks,);
       const out = rb.filterTaskList(list, res, null, null, null,);
@@ -261,8 +261,8 @@ describe("ReportBase (14.3)", () => {
       const alloc = new Resource(project, "alloc", "Alloc", null,);
       const idle = new Resource(project, "idle", "Idle", null,);
       report.force("scenarios", [0,],);
-      report.set("start", TjTime.fromString("2026-01-01",),);
-      report.set("end", TjTime.fromString("2026-06-30",),);
+      report.set("start", parseTjDate("2026-01-01", "UTC",),);
+      report.set("end", parseTjDate("2026-06-30", "UTC",),);
       (task as unknown as {
         hasResourceAllocated(
           s: number,

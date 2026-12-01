@@ -48,6 +48,7 @@ import { SortListAttribute, } from "../../src/attributes/format/sort-list-attrib
 import { JournalSortListAttribute, } from "../../src/attributes/format/journal-sort-list-attribute.ts";
 import { RichTextAttribute, } from "../../src/attributes/rich/rich-text-attribute.ts";
 import { DefinitionListAttribute, } from "../../src/attributes/rich/definition-list-attribute.ts";
+import { type PlainTime, temporal, } from "../../src/time/temporal.ts";
 
 /**
  * Golden test runner for Attribute compatibility cases.
@@ -101,9 +102,21 @@ function loadGoldenFile(): GoldenFile {
  *     chamada (esgotada a lista, `""`). Estado POR ELEMENTO (não global), então a
  *     ordem dos casos não interfere — cada mock mantém sua própria sequência.
  *   - `{ __wh_intervals__: { "0": [[s, e], …] } }` → `getWorkingHours(day)`
- *     devolve os intervalos daquele dia (stateless). Fiel a `day == 0 ?
- *     [[3600, 7200]] : []`.
+ *     devolve intervalos `PlainTime` convertidos dos segundos do oracle Ruby.
  */
+function plainTimeFromSeconds(seconds: number,): PlainTime {
+  if (seconds === 24 * 60 * 60) {
+    return temporal.PlainTime.from("23:59:59.999999999",);
+  }
+  const hour = Math.floor(seconds / 3600,);
+  const minute = Math.floor((seconds % 3600) / 60,);
+  const second = seconds % 60;
+  const pad = (value: number,) => String(value,).padStart(2, "0",);
+  return temporal.PlainTime.from(
+    `${pad(hour,)}:${pad(minute,)}:${pad(second,)}`,
+  );
+}
+
 function rehydrate(value: unknown,): unknown {
   if (Array.isArray(value,)) {
     return value.map((v,) => rehydrate(v,));
@@ -119,7 +132,13 @@ function rehydrate(value: unknown,): unknown {
     const wh = obj["__wh_intervals__"];
     if (wh && typeof wh === "object") {
       const map = wh as Record<string, unknown>;
-      return (day: number,) => (map[String(day,)] as [number, number,][]) ?? [];
+      return (day: number,) => {
+        const intervals = map[String(day,)] as [number, number,][] | undefined;
+        return intervals?.map(([start, end,],) => [
+          plainTimeFromSeconds(start,),
+          plainTimeFromSeconds(end,),
+        ]) ?? [];
+      };
     }
     const out: Record<string, unknown> = {};
     for (const [k, v,] of Object.entries(obj,)) {

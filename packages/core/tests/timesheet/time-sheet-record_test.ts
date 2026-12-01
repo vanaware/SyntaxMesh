@@ -9,7 +9,11 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { Journal, JournalEntry, } from "../../src/model/journal.ts";
 import { Percent, } from "../../src/time/percent.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  parseTjDate,
+  type ZonedDateTime,
+  zonedToStr,
+} from "../../src/time/temporal.ts";
 import { TimeSheet, } from "../../src/timesheet/time-sheet.ts";
 import { TimeSheetRecord, } from "../../src/timesheet/time-sheet-record.ts";
 import {
@@ -39,7 +43,7 @@ function statusOf(
 ): JournalEntry {
   return new JournalEntry(
     f.project.journal as Journal,
-    TjTime.fromString("2026-01-31",),
+    parseTjDate("2026-01-31", "UTC",),
     headline,
     f.effortTask,
   );
@@ -135,7 +139,7 @@ describe("TimeSheetRecord#check (18.2.7–18.2.15)", () => {
     const f = fixture();
     const rec = new TimeSheetRecord(janSheet(f,), f.durationTask,);
     rec.work = 4;
-    rec.expectedEnd = TjTime.fromString("2026-02-05",);
+    rec.expectedEnd = parseTjDate("2026-02-05", "UTC",);
     assertEquals(messageIdsOf(() => rec.check()), [],);
   });
 
@@ -234,8 +238,12 @@ describe("TimeSheetRecord#check (18.2.7–18.2.15)", () => {
 describe("TimeSheetRecord#warnOnDelta (18.2.16–18.2.19)", () => {
   /** Executa warnOnDelta sobre a janela de janeiro (índices do plano). */
   function warn(f: TsFixture, ts: TimeSheet,): string[] {
-    const startIdx = f.project.dateToIdx(ts.interval.start,);
-    const endIdx = f.project.dateToIdx(ts.interval.end,);
+    const startIdx = f.project.dateToIdx(
+      ts.interval.start,
+    );
+    const endIdx = f.project.dateToIdx(
+      ts.interval.end,
+    );
     return messageIdsOf(() => {
       for (const record of ts.records) record.warnOnDelta(startIdx, endIdx,);
     },);
@@ -291,7 +299,7 @@ describe("TimeSheetRecord#warnOnDelta (18.2.16–18.2.19)", () => {
     const ts = new TimeSheet(f.dev, intervalOf(FEB, 28,), 0,);
     const rec = new TimeSheetRecord(ts, f.durationTask,);
     rec.work = 24; // 3 dias, o plano da tarefa de duração
-    rec.expectedEnd = TjTime.fromString("2026-03-10",);
+    rec.expectedEnd = parseTjDate("2026-03-10", "UTC",);
     assertEquals(warn(f, ts,), ["ts_res_end_delta",],);
   });
 
@@ -300,7 +308,7 @@ describe("TimeSheetRecord#warnOnDelta (18.2.16–18.2.19)", () => {
     const ts = new TimeSheet(f.dev, intervalOf(FEB, 28,), 0,);
     const rec = new TimeSheetRecord(ts, f.durationTask,);
     rec.work = 24;
-    rec.expectedEnd = f.durationTask.getForScenario("end", 0,) as TjTime;
+    rec.expectedEnd = f.durationTask.getForScenario("end", 0,) as ZonedDateTime;
     assertEquals(warn(f, ts,), [],);
   });
 });
@@ -337,11 +345,18 @@ describe("TimeSheetRecord — métricas (18.2.20–18.2.24)", () => {
   it("actualEnd devolve o fim reportado e planEnd o planejado", () => {
     const f = fixture();
     const rec = new TimeSheetRecord(janSheet(f,), f.durationTask,);
-    const reported = TjTime.fromString("2026-02-06",);
+    const reported = parseTjDate("2026-02-06", "UTC",);
     rec.expectedEnd = reported;
-    assertEquals(rec.actualEnd(), reported,);
+    // `actualEnd()` devolve um `ZonedDateTime` canônico: compara-se o instante
+    // (o campo guarda o `ZonedDateTime` do parser desde 25.7.4).
+    const actual = rec.actualEnd();
+    assert(actual !== null,);
+    assertEquals(
+      actual!.toInstant().epochMilliseconds,
+      reported.toInstant().epochMilliseconds,
+    );
     const planned = rec.planEnd();
     assert(planned !== null,);
-    assertEquals(planned!.toString(), "2026-02-05",);
+    assertEquals(zonedToStr(planned, "%Y-%m-%d",), "2026-02-05",);
   });
 });

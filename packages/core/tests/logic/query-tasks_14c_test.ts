@@ -14,13 +14,11 @@ import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
 import { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 
-Deno.env.set("TZ", "UTC",);
-TjTime.setTimeZone("UTC",);
-
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Project agendado: container com 2 folhas alocadas a recursos + dependência. */
 function scheduledFixture(): {
@@ -81,6 +79,15 @@ describe("query_* TaskScenario (Onda B2)", () => {
     const q = tq(project, leafA, "effort",);
     assert(q.process(), q.errorMessage ?? "",);
     assert(typeof q.to_num() === "number", "effort não-numérico",);
+  });
+
+  it("effortdone/effortleft aceitam os limites canônicos do Project", () => {
+    const { project, leafA, } = scheduledFixture();
+    for (const attr of ["effortdone", "effortleft",]) {
+      const q = tq(project, leafA, attr,);
+      assert(q.process(), `${attr}: ${q.errorMessage ?? ""}`,);
+      assert(typeof q.to_num() === "number", `${attr} não-numérico`,);
+    }
   });
 
   it("complete é percentagem e status/gauge não vazios após scheduling", () => {

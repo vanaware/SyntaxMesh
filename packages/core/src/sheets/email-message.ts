@@ -12,6 +12,11 @@
  */
 
 import { AppConfig, } from "../app-config.ts";
+import {
+  formatTemporal,
+  type Instant,
+  instantToZonedDateTime,
+} from "../time/temporal.ts";
 
 /** Attachment already materialised in memory (display name + clear content). */
 export interface EmailAttachment {
@@ -137,26 +142,29 @@ export function wrapBase64(encoded: string, width = 76,): string {
 }
 
 /**
- * RFC 2822 date from a `Date` (always UTC: deterministic output).
+ * RFC 2822 (RFC 1123) date from an `Instant` — always rendered in UTC, so the
+ * output never depends on the host timezone (Phase 25). Byte-identical to the
+ * legacy `Date#toUTCString()` (`Mon, 18 May 2026 10:00:00 GMT`).
  *
- * @param date Date to format.
+ * @param instant Absolute instant to format.
  * @returns The RFC 2822 representation.
  */
-export function rfc2822Date(date: Date,): string {
-  return date.toUTCString();
+export function rfc2822Date(instant: Instant,): string {
+  return formatTemporal(
+    instantToZonedDateTime(instant, "UTC",),
+    "%a, %d %b %Y %H:%M:%S",
+  ) + " GMT";
 }
 
 /**
- * `YYYY-MM-DD` (UTC) — used in the `outbox/` file names.
+ * `YYYY-MM-DD` (UTC) — used in the `outbox/` file names and the reported
+ * period date. Host-timezone independent (Phase 25).
  *
- * @param date Date to format.
+ * @param instant Absolute instant to format.
  * @returns The ISO date string.
  */
-export function isoDate(date: Date,): string {
-  const pad = (value: number,): string => String(value,).padStart(2, "0",);
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1,)}-${
-    pad(date.getUTCDate(),)
-  }`;
+export function isoDate(instant: Instant,): string {
+  return formatTemporal(instantToZonedDateTime(instant, "UTC",), "%Y-%m-%d",);
 }
 
 /**

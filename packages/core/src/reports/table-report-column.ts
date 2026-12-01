@@ -8,14 +8,14 @@
  *
  * @see docs/syntaxmesh/fases/fase-14-relatorios-tarefas.md (14.12.1.2)
  */
-import type { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 
 /** The date interval covered by one column of a table report. */
 export class TableReportColumn {
   /** First instant of the column, or `null` when unbounded. */
-  start: TjTime | null;
+  start: ZonedDateTime | null;
   /** Last instant of the column, or `null` when unbounded. */
-  end: TjTime | null;
+  end: ZonedDateTime | null;
 
   /**
    * Creates the interval of a column.
@@ -23,7 +23,7 @@ export class TableReportColumn {
    * @param startDate First instant of the column, or `null`.
    * @param endDate Last instant of the column, or `null`.
    */
-  constructor(startDate: TjTime | null, endDate: TjTime | null,) {
+  constructor(startDate: ZonedDateTime | null, endDate: ZonedDateTime | null,) {
     this.start = startDate;
     this.end = endDate;
   }

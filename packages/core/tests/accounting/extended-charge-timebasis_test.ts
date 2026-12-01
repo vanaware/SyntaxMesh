@@ -14,15 +14,27 @@ import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { Material, } from "../../src/model/material.ts";
 import { Account, } from "../../src/model/account.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  type PlainDate,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import {
   type DistributionContext,
   type Timebasis,
 } from "../../src/accounting/distribution.ts";
 
 /** Helpers em UTC meia-noite, para evitar problemas de timezone. */
-function day(y: number, m: number, d: number,): TjTime {
-  return TjTime.fromDate(new Date(Date.UTC(y, m - 1, d,),),);
+function day(y: number, m: number, d: number,): ZonedDateTime {
+  return temporal.ZonedDateTime.from(
+    `${y}-${String(m,).padStart(2, "0",)}-${
+      String(d,).padStart(2, "0",)
+    }T00:00:00Z[UTC]`,
+  );
+}
+
+function timeInterval(start: ZonedDateTime, end: ZonedDateTime,): TimeInterval {
+  return new TimeInterval(start.toInstant(), end.toInstant(),);
 }
 /**
  * Cria uma tarefa com início/fim no cenário 0. `ExtendedCharge.turnover()` e
@@ -33,8 +45,8 @@ function day(y: number, m: number, d: number,): TjTime {
 function schedTask(
   project: Project,
   id: string,
-  from: TjTime,
-  to: TjTime,
+  from: ZonedDateTime,
+  to: ZonedDateTime,
 ): Task {
   const t = new Task(project, id, id, null,);
   t.setForScenario("start", from, 0,);
@@ -48,8 +60,8 @@ function schedTask(
 function testCtx(timebasis: Timebasis = "duration",): DistributionContext {
   return {
     timebasis,
-    isWorkingCalendarDay: (d: Date,) => {
-      const wd = d.getUTCDay();
+    isWorkingCalendarDay: (d: PlainDate,) => {
+      const wd = d.dayOfWeek;
       return wd >= 1 && wd <= 5;
     },
     leaves: [],
@@ -65,7 +77,7 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     const task = schedTask(p, "t1", day(2026, 1, 6,), day(2026, 1, 10,),);
     const charge = new ExtendedCharge(100, "perday",);
     charge.attach(task, 0, testCtx("duration",),);
-    const full = new TimeInterval(day(2026, 1, 6,), day(2026, 1, 10,),);
+    const full = timeInterval(day(2026, 1, 6,), day(2026, 1, 10,),);
     assertEquals(charge.turnover(full,), 500,);
   });
 
@@ -75,7 +87,7 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     const task = schedTask(p, "t1", day(2026, 1, 5,), day(2026, 1, 11,),);
     const charge = new ExtendedCharge(100, "perday",);
     charge.attach(task, 0, testCtx("length",),);
-    const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 11,),);
+    const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 11,),);
     assertEquals(charge.turnover(full,), 500,);
   });
 
@@ -85,7 +97,7 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     const task = schedTask(p, "t1", day(2026, 1, 5,), day(2026, 1, 9,),);
     const charge = new ExtendedCharge(1000, "perweek",);
     charge.attach(task, 0, testCtx("length",),);
-    const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
+    const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
     // 5 elegíveis / 5 elegíveis-da-semana = 1 → 1000.
     assertEquals(charge.turnover(full,), 1000,);
   });
@@ -96,11 +108,11 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     const task = schedTask(p, "t1", day(2026, 11, 2,), day(2026, 11, 30,),);
     const charge = new ExtendedCharge(2000, "permonth",);
     charge.attach(task, 0, testCtx("length",),);
-    const full = new TimeInterval(day(2026, 11, 1,), day(2026, 11, 30,),);
+    const full = timeInterval(day(2026, 11, 1,), day(2026, 11, 30,),);
     // 21/21 → 2000.
     assertEquals(charge.turnover(full,), 2000,);
     // Metade do mês (02-15/11): 10 dias úteis / 21 = 952.38...
-    const half = new TimeInterval(day(2026, 11, 2,), day(2026, 11, 15,),);
+    const half = timeInterval(day(2026, 11, 2,), day(2026, 11, 15,),);
     assertEquals(charge.turnover(half,), 2000 * 10 / 21,);
   });
 
@@ -111,10 +123,10 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     c1.attach(task, 0, testCtx(),);
     const c2 = new ExtendedCharge(500, "onend",);
     c2.attach(task, 0, testCtx(),);
-    const junho = new TimeInterval(day(2026, 6, 1,), day(2026, 6, 30,),);
+    const junho = timeInterval(day(2026, 6, 1,), day(2026, 6, 30,),);
     assertEquals(c1.turnover(junho,), 500,);
     assertEquals(c2.turnover(junho,), 500,);
-    const julho = new TimeInterval(day(2026, 7, 1,), day(2026, 7, 31,),);
+    const julho = timeInterval(day(2026, 7, 1,), day(2026, 7, 31,),);
     assertEquals(c1.turnover(julho,), 0,);
     assertEquals(c2.turnover(julho,), 0,);
   });
@@ -126,11 +138,11 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
       const task = schedTask(p, "t1", day(2026, 1, 5,), day(2026, 1, 9,),);
       const charge = new ExtendedCharge(1000, "distributed",);
       charge.attach(task, 0, testCtx("length",),);
-      const full = new TimeInterval(day(2026, 1, 1,), day(2026, 1, 31,),);
+      const full = timeInterval(day(2026, 1, 1,), day(2026, 1, 31,),);
       assertEquals(charge.turnover(full,), 1000,);
       // Um dia isolado (05/01) dentro da tarefa → 1000/5 = 200. turnover()
       // trata o período como [dayStart, dayEnd] inclusive.
-      const d0 = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 5,),);
+      const d0 = timeInterval(day(2026, 1, 5,), day(2026, 1, 5,),);
       assertEquals(charge.turnover(d0,), 200,);
     },
   );
@@ -150,11 +162,11 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
         0.5,
       ],);
       charge.attach(task, 0, testCtx("length",),);
-      const full = new TimeInterval(day(2026, 1, 1,), day(2026, 1, 31,),);
+      const full = timeInterval(day(2026, 1, 1,), day(2026, 1, 31,),);
       assertEquals(charge.turnover(full,), 1000,);
-      const d0 = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 5,),);
+      const d0 = timeInterval(day(2026, 1, 5,), day(2026, 1, 5,),);
       assertEquals(charge.turnover(d0,), 200,);
-      const d01 = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 6,),);
+      const d01 = timeInterval(day(2026, 1, 5,), day(2026, 1, 6,),);
       assertEquals(charge.turnover(d01,), 500,);
     },
   );
@@ -165,7 +177,7 @@ describe("C2.10 ExtendedCharge.turnover respeita timebasis", () => {
     const charge = new ExtendedCharge(10, "perhour",);
     // 8h/dia, Seg–Sex → 5 dias úteis × 8h = 40h × 10 = 400.
     charge.attach(task, 0, testCtx("duration",),);
-    const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 11,),);
+    const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 11,),);
     assertEquals(charge.turnover(full,), 400,);
   });
 });
@@ -178,7 +190,7 @@ describe("C2.10 MaterialAllocation respeita timebasis", () => {
     const material = new Material(p, "ST", "ton", 50,);
     const alloc = new MaterialAllocation(material, 20, "perday",);
     alloc.attach(task, 0, testCtx("length",),);
-    const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
+    const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
     // 20 tons/dia × 5 dias úteis = 100.
     assertEquals(alloc.quantityIn(full,), 100,);
   });
@@ -195,7 +207,7 @@ describe(
         const charge = new ExtendedCharge(100, "perday",);
         // Ctx sem leaves: 5 elegíveis × 100 = 500.
         charge.attach(task, 0, testCtx("length",),);
-        const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
+        const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
         const baseline = charge.turnover(full,);
         assertEquals(baseline, 500,);
         // Mesma charge com leaves de recurso no ctx → NÃO é assim que o
@@ -217,20 +229,20 @@ describe(
         // Leaves do SHIFT (2026-01-07) — exatamente 1 dia (qua).
         const ctxWithShiftLeave: DistributionContext = {
           timebasis: "length",
-          isWorkingCalendarDay: (d: Date,) => {
-            const wd = d.getUTCDay();
+          isWorkingCalendarDay: (d: PlainDate,) => {
+            const wd = d.dayOfWeek;
             return wd >= 1 && wd <= 5;
           },
           leaves: [{
-            start: new Date(Date.UTC(2026, 0, 7,),),
-            end: new Date(Date.UTC(2026, 0, 7,),),
+            start: temporal.PlainDate.from("2026-01-07",),
+            end: temporal.PlainDate.from("2026-01-07",),
           },],
           weekStartsMonday: true,
           workingHoursPerDay: 8,
         };
         const charge = new ExtendedCharge(100, "perday",);
         charge.attach(task, 0, ctxWithShiftLeave,);
-        const full = new TimeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
+        const full = timeInterval(day(2026, 1, 5,), day(2026, 1, 9,),);
         // 4 elegíveis (05, 06, 08, 09) × 100 = 400.
         assertEquals(charge.turnover(full,), 400,);
       },

@@ -7,11 +7,19 @@ import { ShiftAssignments, } from "../../src/scheduling/shift-assignments.ts";
 import { Shift, } from "../../src/model/shift.ts";
 import { WorkingHours, } from "../../src/calendar/working-hours.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  type Instant,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { ShiftAssignment, } from "../../src/scheduling/shift-assignments.ts";
 import { projectObjectId, } from "../../src/utils/project-object-id.ts";
 import { ResourceScenario, } from "../../src/model/resource-scenario.ts";
 import { Resource, } from "../../src/model/resource.ts";
+
+function timeInterval(start: Instant, end: Instant,): TimeInterval {
+  return new TimeInterval(start, end,);
+}
 
 describe("Smoke test after Phase 6", () => {
   beforeEach(() => {
@@ -47,18 +55,21 @@ describe("Smoke test after Phase 6", () => {
     const shift = new Shift(project, "shift1", "Shift 1", null,);
     const wh = new WorkingHours(
       3600,
-      (project.get("start",) as TjTime).toDate(),
-      (project.get("end",) as TjTime).toDate(),
+      (project.get("start",) as ZonedDateTime).toInstant(),
+      (project.get("end",) as ZonedDateTime).toInstant(),
     );
-    wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
 
     const assignments = new ShiftAssignments();
     assignments.project = project;
 
-    const interval = new TimeInterval(
-      TjTime.fromDate(new Date("2026-01-01T09:00:00Z",),),
-      TjTime.fromDate(new Date("2026-01-01T17:00:00Z",),),
+    const interval = timeInterval(
+      temporal.Instant.from("2026-01-01T09:00:00Z",),
+      temporal.Instant.from("2026-01-01T17:00:00Z",),
     );
     const sa = new ShiftAssignment(shift.scenarioData(0,), interval,);
     const result = assignments.addAssignment(sa,);
@@ -79,17 +90,20 @@ describe("Smoke test after Phase 6", () => {
     const shift = new Shift(project, "shift1", "Shift 1", null,);
     const wh = new WorkingHours(
       3600,
-      (project.get("start",) as TjTime).toDate(),
-      (project.get("end",) as TjTime).toDate(),
+      (project.get("start",) as ZonedDateTime).toInstant(),
+      (project.get("end",) as ZonedDateTime).toInstant(),
     );
-    wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
     shift.setForScenario("replace", true, 0,);
 
     const shiftScenario = shift.scenarioData(0,);
 
     // Testar onShift?
-    const date = TjTime.fromDate(new Date("2026-01-01T12:00:00Z",),);
+    const date = temporal.Instant.from("2026-01-01T12:00:00Z",);
     assertEquals(shiftScenario.onShift(date,), true,);
 
     // Testar replace?
@@ -117,15 +131,18 @@ describe("Smoke test after Phase 6", () => {
     const shift = new Shift(project, "shift1", "Shift 1", null,);
     const wh = new WorkingHours(
       3600,
-      (project.get("start",) as TjTime).toDate(),
-      (project.get("end",) as TjTime).toDate(),
+      (project.get("start",) as ZonedDateTime).toInstant(),
+      (project.get("end",) as ZonedDateTime).toInstant(),
     );
-    wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
 
-    const interval = new TimeInterval(
-      TjTime.fromDate(new Date("2026-01-01T09:00:00Z",),),
-      TjTime.fromDate(new Date("2026-01-01T17:00:00Z",),),
+    const interval = timeInterval(
+      temporal.Instant.from("2026-01-01T09:00:00Z",),
+      temporal.Instant.from("2026-01-01T17:00:00Z",),
     );
     const sa = new ShiftAssignment(shift.scenarioData(0,), interval,);
     shifts.addAssignment(sa,);
@@ -155,15 +172,18 @@ describe("Smoke test after Phase 6", () => {
     const shift = new Shift(project, "shift1", "Shift 1", null,);
     const wh = new WorkingHours(
       3600,
-      project.get("start",) as Date,
-      project.get("end",) as Date,
+      (project.get("start",) as ZonedDateTime).toInstant(),
+      (project.get("end",) as ZonedDateTime).toInstant(),
     );
-    wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
 
-    const interval = new TimeInterval(
-      TjTime.fromDate(new Date("2026-01-01T09:00:00Z",),),
-      TjTime.fromDate(new Date("2026-01-01T17:00:00Z",),),
+    const interval = timeInterval(
+      temporal.Instant.from("2026-01-01T09:00:00Z",),
+      temporal.Instant.from("2026-01-01T17:00:00Z",),
     );
     const sa = new ShiftAssignment(shift.scenarioData(0,), interval,);
 
@@ -207,15 +227,18 @@ describe("Smoke test after Phase 6", () => {
     const shift = new Shift(project, "shift1", "Shift 1", null,);
     const wh = new WorkingHours(
       3600,
-      (project.get("start",) as TjTime).toDate(),
-      (project.get("end",) as TjTime).toDate(),
+      (project.get("start",) as ZonedDateTime).toInstant(),
+      (project.get("end",) as ZonedDateTime).toInstant(),
     );
-    wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     shift.setForScenario("workinghours", wh, 0,);
 
-    const interval = new TimeInterval(
-      TjTime.fromDate(new Date("2026-01-01T09:00:00Z",),),
-      TjTime.fromDate(new Date("2026-01-01T17:00:00Z",),),
+    const interval = timeInterval(
+      temporal.Instant.from("2026-01-01T09:00:00Z",),
+      temporal.Instant.from("2026-01-01T17:00:00Z",),
     );
     const sa = new ShiftAssignment(shift.scenarioData(0,), interval,);
 

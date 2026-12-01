@@ -1,5 +1,6 @@
-import { Comparable, Interval, } from "./interval.ts";
-import { TjArgumentError, } from "./tj-time.ts";
+import { type Comparable, Interval, } from "./interval.ts";
+import { temporal, } from "./temporal.ts";
+import { TjArgumentError, } from "../model/errors.ts";
 
 /**
  * Orders two comparable values.
@@ -8,10 +9,12 @@ import { TjArgumentError, } from "./tj-time.ts";
  * @param b Right value.
  * @returns `true` when `a` is lower than `b`.
  */
-function lessThan<T,>(a: T, b: T,): boolean {
+function lessThan(a: Comparable, b: Comparable,): boolean {
   if (typeof a === "number" && typeof b === "number") return a < b;
-  if (a instanceof Date && b instanceof Date) return a.getTime() < b.getTime();
-  return (a as { compareTo: (other: T,) => number }).compareTo(b,) < 0;
+  if (a instanceof temporal.Instant && b instanceof temporal.Instant) {
+    return temporal.Instant.compare(a, b,) < 0;
+  }
+  throw new TjArgumentError("Class mismatch",);
 }
 
 /**
@@ -21,12 +24,12 @@ function lessThan<T,>(a: T, b: T,): boolean {
  * @param b Right value.
  * @returns `true` when the values are equal.
  */
-function equals<T,>(a: T, b: T,): boolean {
+function equals(a: Comparable, b: Comparable,): boolean {
   if (typeof a === "number" && typeof b === "number") return a === b;
-  if (a instanceof Date && b instanceof Date) {
-    return a.getTime() === b.getTime();
+  if (a instanceof temporal.Instant && b instanceof temporal.Instant) {
+    return temporal.Instant.compare(a, b,) === 0;
   }
-  return (a as { equals: (other: T,) => boolean }).equals(b,);
+  throw new TjArgumentError("Class mismatch",);
 }
 
 /**

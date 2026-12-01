@@ -5,7 +5,7 @@ import { Project, } from "../../src/model/project.ts";
 import { Account, } from "../../src/model/account.ts";
 import { AccountCredit, } from "../../src/finance/account-credit.ts";
 import { balanceAccount, } from "../../src/finance/balance-account.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 describe("BalanceAccount", () => {
   let project: Project;
@@ -16,8 +16,14 @@ describe("BalanceAccount", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     // Granularidade diária para que os índices correspondam a datas previsíveis.
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set(
+      "start",
+      temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",),
+    );
+    project.set(
+      "end",
+      temporal.ZonedDateTime.from("2026-12-31T00:00:00Z[UTC]",),
+    );
     project.set("scheduleGranularity", 86400,);
 
     costAccount = new Account(project, "cost", "Cost", null,);
@@ -29,10 +35,10 @@ describe("BalanceAccount", () => {
   describe("balanceAccount — básico", () => {
     it("calcula -cost + revenue quando ambos têm valores", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C", 100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", 300,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R", 300,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
       assertEquals(result, 200.0,); // -100 + 300 = 200
@@ -41,7 +47,7 @@ describe("BalanceAccount", () => {
     it("calcula -cost + revenue quando cost é 0", () => {
       costAccount.setForScenario("credits", [], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", 500,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R", 500,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
       assertEquals(result, 500.0,); // -0 + 500 = 500
@@ -49,7 +55,7 @@ describe("BalanceAccount", () => {
 
     it("calcula -cost + revenue quando revenue é 0", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", 200,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C", 200,),
       ], 0,);
       revenueAccount.setForScenario("credits", [], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
@@ -65,10 +71,10 @@ describe("BalanceAccount", () => {
 
     it("calcula -cost + revenue com valores negativos", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", -100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C", -100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", -200,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R", -200,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
       assertEquals(result, -100.0,); // -(-100) + (-200) = 100 - 200 = -100
@@ -78,10 +84,10 @@ describe("BalanceAccount", () => {
   describe("balanceAccount — intervalo de tempo", () => {
     it("exclui cost antes do intervalo", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2025-12-31",), "C", 100,),
+        new AccountCredit(temporal.PlainDate.from("2025-12-31",), "C", 100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", 300,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R", 300,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
       assertEquals(result, 300.0,); // -0 + 300 = 300
@@ -89,10 +95,10 @@ describe("BalanceAccount", () => {
 
     it("exclui cost no fim exato (intervalo [start, end))", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-12-31",), "C", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-12-31",), "C", 100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R", 300,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R", 300,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 364,); // Intervalo [0, 364) exclui índice 364
       assertEquals(result, 300.0,); // -0 + 300 = 300
@@ -100,10 +106,10 @@ describe("BalanceAccount", () => {
 
     it("exclui revenue antes do intervalo", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C", 100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2025-12-31",), "R", 300,),
+        new AccountCredit(temporal.PlainDate.from("2025-12-31",), "R", 300,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 365,);
       assertEquals(result, -100.0,); // -100 + 0 = -100
@@ -111,10 +117,10 @@ describe("BalanceAccount", () => {
 
     it("exclui revenue no fim exato (intervalo [start, end))", () => {
       costAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C", 100,),
       ], 0,);
       revenueAccount.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-12-31",), "R", 300,),
+        new AccountCredit(temporal.PlainDate.from("2026-12-31",), "R", 300,),
       ], 0,);
       const result = balanceAccount(metaAccount, 0, 364,); // Intervalo [0, 364) exclui índice 364
       assertEquals(result, -100.0,); // -100 + 0 = -100
@@ -129,10 +135,10 @@ describe("BalanceAccount", () => {
       meta.adopt(costChild,);
       meta.adopt(revChild,);
       costChild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C1", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C1", 100,),
       ], 0,);
       revChild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R1", 200,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R1", 200,),
       ], 0,);
       const result = balanceAccount(meta, 0, 365,);
       assertEquals(result, 100.0,); // -100 + 200 = 100
@@ -146,13 +152,13 @@ describe("BalanceAccount", () => {
       meta.adopt(costChild,);
       meta.adopt(revChild,);
       costChild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "C1", 100,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "C1", 100,),
       ], 0,);
       grandchild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "GC", 50,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "GC", 50,),
       ], 0,);
       revChild.setForScenario("credits", [
-        new AccountCredit(TjTime.fromString("2026-06-15",), "R1", 200,),
+        new AccountCredit(temporal.PlainDate.from("2026-06-15",), "R1", 200,),
       ], 0,);
       const result = balanceAccount(meta, 0, 365,);
       assertEquals(result, 50.0,); // -(100 + 50) + 200 = 50

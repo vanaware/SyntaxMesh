@@ -16,9 +16,9 @@ import {
   JOURNAL_SORTING_ATTRIBUTES,
   JournalEntryList,
 } from "../../src/model/journal-entry-list.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00Z[UTC]`,);
 
 /** Cria uma entrada solta (sem propriedade → `seqno` 0). */
 function entry(
@@ -99,7 +99,13 @@ describe("JournalEntryList (busca e remoção)", () => {
   it("get devolve por índice ordenado e null fora de faixa", () => {
     list.push(entry(journal, "2026-01-03",),);
     list.push(entry(journal, "2026-01-01",),);
-    assertEquals(list.get(0,)!.date.compareTo(D("2026-01-01",),), 0,);
+    assertEquals(
+      temporal.Instant.compare(
+        list.get(0,)!.date.toInstant(),
+        D("2026-01-01",).toInstant(),
+      ),
+      0,
+    );
     assertEquals(list.get(9,), null,);
   });
 
@@ -123,7 +129,12 @@ describe("JournalEntryList (ordenação)", () => {
     const got = list.toArray().map((e,) => e.date);
     const want = ["2026-01-01", "2026-02-01", "2026-03-01",].map(D,);
     assertEquals(got.length, want.length,);
-    got.forEach((d, i,) => assertEquals(d.compareTo(want[i]!,), 0,));
+    got.forEach((d, i,) =>
+      assertEquals(
+        temporal.Instant.compare(d.toInstant(), want[i]!.toInstant(),),
+        0,
+      )
+    );
   });
 
   it("desempata por alertLevel ascendente", () => {
@@ -178,7 +189,13 @@ describe("JournalEntryList (ordenação)", () => {
     list.push(entry(journal, "2026-01-01",),);
     assertEquals(list.sort(), list,);
     assertEquals(list.sort(), list,);
-    assertEquals(list.get(0,)!.date.compareTo(D("2026-01-01",),), 0,);
+    assertEquals(
+      temporal.Instant.compare(
+        list.get(0,)!.date.toInstant(),
+        D("2026-01-01",).toInstant(),
+      ),
+      0,
+    );
   });
 
   it("uniq remove duplicatas preservando a ordem", () => {

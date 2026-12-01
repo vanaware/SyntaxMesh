@@ -17,6 +17,10 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import type { Project, } from "../../src/model/project.ts";
 import type { Report, } from "../../src/model/report.ts";
+import {
+  formatTemporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { parseProject, PROJECT_HEADER, } from "./parse-helper.ts";
 
 /** Pega o Project resultante (lança se houve qualquer mensagem). */
@@ -205,6 +209,46 @@ describe("rule_reportAttributes: columns + formats (10.13.2)", () => {
       ),
     );
     assertEquals(p.report("r",)!.get("formats",), ["html", "csv",],);
+  });
+
+  it("period converte os bounds Instant para a fronteira do relatório", () => {
+    const p = project(
+      parseProject(
+        PROJECT_HEADER +
+          'taskreport r "R" {\nperiod 2026-02-01 - 2026-02-10\n}\n',
+      ),
+    );
+    const report = p.report("r",)!;
+    assertEquals(
+      formatTemporal(report.get("start",) as ZonedDateTime, "%Y-%m-%d",),
+      "2026-02-01",
+    );
+    assertEquals(
+      formatTemporal(report.get("end",) as ZonedDateTime, "%Y-%m-%d",),
+      "2026-02-10",
+    );
+  });
+
+  it("period de coluna converte os bounds Instant para a fronteira do chart", () => {
+    const p = project(
+      parseProject(
+        PROJECT_HEADER +
+          'taskreport r "R" {\ncolumns chart {\n' +
+          "period 2026-02-01 - 2026-02-10\n}\n}\n",
+      ),
+    );
+    const columns = p.report("r",)!.get("columns",) as Array<{
+      start: ZonedDateTime;
+      end: ZonedDateTime;
+    }>;
+    assertEquals(
+      formatTemporal(columns[0]!.start, "%Y-%m-%d",),
+      "2026-02-01",
+    );
+    assertEquals(
+      formatTemporal(columns[0]!.end, "%Y-%m-%d",),
+      "2026-02-10",
+    );
   });
 
   it("journalattributes aceita lista e as formas all/nothing", () => {

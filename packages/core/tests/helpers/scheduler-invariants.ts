@@ -12,17 +12,40 @@ import type { TaskScenario, } from "../../src/model/task-scenario.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { Allocation, } from "../../src/scheduling/allocation.ts";
 import { TaskDependency, } from "../../src/scheduling/task-dependency.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  type Instant,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 
-/** Extrai a data ISO (AAAA-MM-DD) de um valor TjTime ou `null`. */
+/** Extrai a data ISO (AAAA-MM-DD) de um `ZonedDateTime` ou `null`. */
 export function isoDate(v: unknown,): string | null {
-  return v instanceof TjTime ? v.toString().slice(0, 10,) : null;
+  return v instanceof temporal.ZonedDateTime
+    ? v.toPlainDate().toString()
+    : null;
 }
 
-/** Extrai o timestamp numérico (segundos desde epoch) de um TjTime ou `null`. */
-export function msOf(v: unknown,): number | null {
-  return v instanceof TjTime ? v.toSeconds() : null;
+/** Converte uma data de cenário em seu instante absoluto, quando definida. */
+export function instantOf(v: unknown,): Instant | null {
+  if (v instanceof temporal.Instant) return v;
+  if (v instanceof temporal.ZonedDateTime) return v.toInstant();
+  return null;
+}
+
+/** Compara dois instantes por nanossegundos, sem aritmética de epoch. */
+export function compareInstants(a: Instant, b: Instant,): number {
+  if (a.epochNanoseconds < b.epochNanoseconds) return -1;
+  if (a.epochNanoseconds > b.epochNanoseconds) return 1;
+  return 0;
+}
+
+/**
+ * Canonical fixture date for the scheduler input contract. Scheduled values
+ * are asserted through the same Temporal getters.
+ */
+export function schedulerInputDate(value: ZonedDateTime,): ZonedDateTime {
+  return value;
 }
 
 /** Enumera as tasks do projeto em lista flat (PropertySet já é achatado). */
@@ -33,30 +56,28 @@ export function allTasks(project: Project,): Task[] {
 /** Roda todas as 7 invariantes sobre um projeto recém-agendado. */
 export function checkInvariants(project: Project,): string[] {
   const violations: string[] = [];
-  const projStart = project.get("start",) as TjTime;
-  const projEnd = project.get("end",) as TjTime;
-  const projStartMs = projStart.toSeconds();
-  const projEndMs = projEnd.toSeconds();
+  const projStart = project.start!.toInstant();
+  const projEnd = project.end!.toInstant();
 
   for (const task of allTasks(project,)) {
     const sc = task.scenarioData(0,) as TaskScenario;
     const scheduled = Boolean(task.getForScenario("scheduled", 0,),);
-    const start = task.getForScenario("start", 0,);
-    const end = task.getForScenario("end", 0,);
+    const start = sc.start;
+    const end = sc.end;
     const id = task.fullId;
 
     // 1. scheduled → start !== null
-    if (scheduled && !(start instanceof TjTime)) {
-      violations.push(`${id}: scheduled mas start=${String(start,)}`,);
+    if (scheduled && start === null) {
+      violations.push(`${id}: scheduled mas start=null`,);
     }
     // 2. scheduled → end !== null
-    if (scheduled && !(end instanceof TjTime)) {
-      violations.push(`${id}: scheduled mas end=${String(end,)}`,);
+    if (scheduled && end === null) {
+      violations.push(`${id}: scheduled mas end=null`,);
     }
     // 3. start <= end (quando ambos definidos)
-    const s = msOf(start,);
-    const e = msOf(end,);
-    if (s !== null && e !== null && s > e) {
+    const s = instantOf(start,);
+    const e = instantOf(end,);
+    if (s !== null && e !== null && compareInstants(s, e,) > 0) {
       violations.push(
         `${id}: start (${isoDate(start,)}) > end (${isoDate(end,)})`,
       );
@@ -64,7 +85,10 @@ export function checkInvariants(project: Project,): string[] {
     // 4. milestone → start == end
     const isMilestone = Boolean(task.getForScenario("milestone", 0,),) ||
       sc.durationType() === "milestone";
-    if (isMilestone && s !== null && e !== null && s !== e) {
+    if (
+      isMilestone && s !== null && e !== null &&
+      compareInstants(s, e,) !== 0
+    ) {
       violations.push(
         `${id}: milestone com start (${isoDate(start,)}) ≠ end (${
           isoDate(end,)
@@ -72,14 +96,15 @@ export function checkInvariants(project: Project,): string[] {
       );
     }
     // 6. dentro do range do projeto OU isRunAway
-    if (s !== null && e !== null && !sc.isRunAway()) {
-      if (s < projStartMs || e > projEndMs) {
-        violations.push(
-          `${id}: fora do range do projeto ` +
-            `(${projStart.toString()}..${projEnd.toString()}) sem isRunAway ` +
-            `— start=${isoDate(start,)} end=${isoDate(end,)}`,
-        );
-      }
+    if (
+      s !== null && e !== null && !sc.isRunAway() &&
+      (compareInstants(s, projStart,) < 0 || compareInstants(e, projEnd,) > 0)
+    ) {
+      violations.push(
+        `${id}: fora do range do projeto ` +
+          `(${project.start}..${project.end}) sem isRunAway ` +
+          `— start=${isoDate(start,)} end=${isoDate(end,)}`,
+      );
     }
     // 7. doneEffort <= effort (quando effort está definido)
     const effort = task.getForScenario("effort", 0,);
@@ -98,15 +123,15 @@ export function checkInvariants(project: Project,): string[] {
     for (const dep of deps) {
       const target = dep.task;
       if (!target) continue;
-      const tStart = msOf(target.getForScenario("start", 0,),);
-      const tEnd = msOf(target.getForScenario("end", 0,),);
-      const ref = dep.onEnd ? tEnd : tStart;
+      const targetScenario = target.scenarioData(0,) as TaskScenario;
+      const targetDate = dep.onEnd ? targetScenario.end : targetScenario.start;
+      const ref = instantOf(targetDate,);
       if (ref === null || s === null) continue;
-      if (s < ref) {
+      if (compareInstants(s, ref,) < 0) {
         violations.push(
           `${id}: start (${isoDate(start,)}) < ` +
             `${target.fullId}.${dep.onEnd ? "end" : "start"} ` +
-            `(${isoDate(dep.onEnd ? end : start,)})`,
+            `(${isoDate(targetDate,)})`,
         );
       }
     }
@@ -137,7 +162,13 @@ export function richModel(): Project {
   // Milestone automático: t3 sem effort/booking/allocate, com milestone:true.
   const t3 = new Task(project, "t3", "T3", null,);
   t3.setForScenario("milestone", true, 0,);
-  t3.setForScenario("start", TjTime.fromString("2026-01-15",), 0,);
+  t3.setForScenario(
+    "start",
+    schedulerInputDate(
+      temporal.ZonedDateTime.from("2026-01-15T00:00:00Z[UTC]",),
+    ),
+    0,
+  );
 
   return project;
 }

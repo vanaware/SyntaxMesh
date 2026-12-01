@@ -9,7 +9,15 @@ import { NotYetImplementedError, TjError, TjInternalError, } from "./errors.ts";
 import { AttributeBase, } from "../attributes/attribute-base.ts";
 import { AttributeDefinition, } from "../attributes/attribute-definition.ts";
 import { AttributeType, } from "../attributes/attribute-type.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  type PlainDate,
+  plainDateToZonedDateTime,
+  temporal,
+  validateTimeZone,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import { RealFormat, } from "../format/real-format.ts";
 import { getOffsetSeconds, } from "../time/timezone.ts";
 import { Scoreboard, } from "../time/scoreboard.ts";
@@ -68,6 +76,14 @@ export interface PendingMaterialBooking {
   attrId?: string;
 }
 
+/** Explicit timezone and clock used by a project. */
+export interface ProjectTemporalOptions {
+  /** IANA timezone for project date-time values; defaults to `UTC`. */
+  timezone?: string;
+  /** Source of the initial current instant; defaults to the system clock. */
+  clock?: () => Instant;
+}
+
 /**
  * Root of the model: the parsed project and every collection inside it.
  *
@@ -84,6 +100,8 @@ export class Project implements ProjectLike {
   /** Version string reported in headers and generated documents. */
   readonly version: string;
   private attributes: Map<string, unknown>;
+  /** Source of the initial current instant. */
+  private readonly clock: () => Instant;
   /** Declared scenarios (at least one: the plain project). */
   readonly scenarios: PropertySet;
   /** Shift definitions usable by resources and tasks. */
@@ -294,16 +312,19 @@ export class Project implements ProjectLike {
    * @param name Human-readable name.
    * @param version Version string reported in headers.
    * @param _flatNamespace Accepted for API parity; unused.
+   * @param temporalOptions Explicit project timezone and clock.
    */
   constructor(
     id: string,
     name: string,
     version: string,
     _flatNamespace?: boolean,
+    temporalOptions: ProjectTemporalOptions = {},
   ) {
     this.id = id;
     this.name = name;
     this.version = version;
+    this.clock = temporalOptions.clock ?? (() => temporal.Now.instant());
     this.attributes = new Map();
     this.inputFiles = [];
     this.timeSheets = new TimeSheets();
@@ -362,7 +383,11 @@ export class Project implements ProjectLike {
     this.materials = new PropertySet(this, false,);
     this.navigators = new Map();
     this.attributes.set("scheduleGranularity", 3600,);
-    this.attributes.set("timezone", TjTime.getTimeZone(),);
+    this.attributes.set(
+      "timezone",
+      validateTimeZone(temporalOptions.timezone ?? "UTC",),
+    );
+    this.journal = new Journal(() => this.timezone);
     this.attributes.set("weekStartsMonday", true,);
     this.attributes.set("loadUnit", "days",);
     this.attributes.set("currency", "EUR",);
@@ -371,7 +396,11 @@ export class Project implements ProjectLike {
     // Global default timebasis (phase 10 complement C2.2, #6): `duration`
     // preserves the TJ semantics of calendar days for cost distribution.
     this.attributes.set("timebasis", "duration",);
-    this.attributes.set("now", TjTime.now().align(3600,),);
+    const now = this.clock();
+    if (!(now instanceof temporal.Instant)) {
+      throw new TjArgumentError("Project clock must return an Instant",);
+    }
+    this.attributes.set("now", now,);
 
     // Default alert levels (Ruby AlertLevelDefinitions#initialize; module
     // brought forward in 14C.0.7). Objects {id, name, color}; they can be
@@ -464,7 +493,7 @@ export class Project implements ProjectLike {
   }
 
   /** Project journal (Ruby Project.rb `self['journal']`). */
-  readonly journal: Journal = new Journal();
+  readonly journal: Journal;
 
   /** Resource with the given id, or `null` when undeclared. */
   resource(id: string,): Resource | null {
@@ -494,6 +523,26 @@ export class Project implements ProjectLike {
     return null;
   }
 
+  /** Explicit IANA timezone used for project date-time values. */
+  get timezone(): string {
+    return this.attributes.get("timezone",) as string;
+  }
+
+  /** Current project instant, initialized from the injected clock. */
+  get now(): Instant {
+    return this.attributes.get("now",) as Instant;
+  }
+
+  /** First project date-time in the project timezone, or `null` when unset. */
+  get start(): ZonedDateTime | null {
+    return (this.attributes.get("start",) as ZonedDateTime | undefined) ?? null;
+  }
+
+  /** Last project date-time in the project timezone, or `null` when unset. */
+  get end(): ZonedDateTime | null {
+    return (this.attributes.get("end",) as ZonedDateTime | undefined) ?? null;
+  }
+
   /** Reads a project attribute (`project` block or defaults). */
   get(name: string,): unknown {
     return this.attributes.get(name,);
@@ -506,7 +555,51 @@ export class Project implements ProjectLike {
    * the working hours, so {@link reinitializeWorkingHours} runs afterwards.
    */
   set(name: string, value: unknown,): void {
-    this.attributes.set(name, value,);
+    if (name === "timezone") {
+      if (typeof value !== "string") {
+        throw new TjArgumentError(
+          "Project timezone must be an IANA identifier",
+        );
+      }
+      const timezone = validateTimeZone(value,);
+      const start = this.start;
+      const end = this.end;
+      this.attributes.set("timezone", timezone,);
+      if (start && start.timeZoneId !== timezone) {
+        this.attributes.set(
+          "start",
+          instantToZonedDateTime(start.toInstant(), timezone,),
+        );
+      }
+      if (end && end.timeZoneId !== timezone) {
+        this.attributes.set(
+          "end",
+          instantToZonedDateTime(end.toInstant(), timezone,),
+        );
+      }
+    } else if (name === "now") {
+      if (value instanceof temporal.Instant) {
+        this.attributes.set("now", value,);
+      } else {
+        throw new TjArgumentError("Project now must be an Instant",);
+      }
+    } else if (name === "start" || name === "end") {
+      let date: ZonedDateTime;
+      if (value instanceof temporal.ZonedDateTime) {
+        date = value.timeZoneId === this.timezone
+          ? value
+          : instantToZonedDateTime(value.toInstant(), this.timezone,);
+      } else {
+        // Canonical bounds are timezone-qualified ZonedDateTime values; a bare
+        // Instant (or any other type) is rejected by the 25.4.2 contract.
+        throw new TjArgumentError(
+          `Project ${name} must be a ZonedDateTime`,
+        );
+      }
+      this.attributes.set(name, date,);
+    } else {
+      this.attributes.set(name, value,);
+    }
 
     if (
       name === "start" || name === "end" || name === "scheduleGranularity" ||
@@ -519,31 +612,20 @@ export class Project implements ProjectLike {
   /**
    * Rebuilds the `WorkingHours` calendar from `start`, `end` and `timezone`.
    *
-   * Bails out while either end is not a real {@link TjTime}: like the Ruby
-   * original, raw strings stored in the attribute map are ignored.
+   * Bails out while either bound is unset, matching the Ruby original's guard.
    */
   private reinitializeWorkingHours(): void {
-    // Reinitialize working hours based on new start/end/timezone
-    // This matches Ruby Project.rb:522-525 — only create WorkingHours
-    // if both start and end are already set (Ruby guards this).
-    // The values must be TjTime instances (Ruby stores Date objects here);
-    // raw strings are stored verbatim and skipped, matching the Ruby
-    // behavior where WorkingHours.new would only be called with real
-    // Date values from the attribute system.
-    const start = this.get("start",);
-    const end = this.get("end",);
-    if (!(start instanceof TjTime) || !(end instanceof TjTime)) {
+    const start = this.start;
+    const end = this.end;
+    if (!start || !end) {
       return;
     }
     const granularity = this.get("scheduleGranularity",) as number;
-    const timezone = this.get("timezone",) as string;
-
-    // Create WorkingHours instance
     const workinghours = new WorkingHours(
       granularity,
-      start.toDate(),
-      end.toDate(),
-      timezone,
+      start.toInstant(),
+      end.toInstant(),
+      this.timezone,
     );
     this.attributes.set("workinghours", workinghours,);
   }
@@ -625,16 +707,19 @@ export class Project implements ProjectLike {
     return this.scoreboard?.size || 0;
   }
 
-  idxToDate(idx: number,): TjTime {
+  idxToDate(idx: number,): ZonedDateTime {
+    let instant: Instant;
     if (this.scoreboard) {
-      return TjTime.fromDate(this.scoreboard.idxToDate(idx,),);
+      instant = this.scoreboard.idxToDate(idx,);
+    } else {
+      const start = this.start ?? plainDateToZonedDateTime(
+        temporal.PlainDate.from("2026-01-01",),
+        this.timezone,
+      );
+      const granularity = (this.get("scheduleGranularity",) as number) ?? 3600;
+      instant = start.toInstant().add({ seconds: idx * granularity, },);
     }
-    const start = this.get("start",) as TjTime | undefined;
-    if (!start) {
-      return TjTime.fromString("2026-01-01",);
-    }
-    const granularity = (this.get("scheduleGranularity",) as number) ?? 3600;
-    return TjTime.fromSeconds(start.toSeconds() + idx * granularity,);
+    return instantToZonedDateTime(instant, this.timezone,);
   }
 
   /**
@@ -643,35 +728,64 @@ export class Project implements ProjectLike {
    * error. The port ignored the parameter (negative/overflowing indices leaked
    * into the calls); fixed in the 2nd wave of Complement 11.
    */
-  dateToIdx(date: TjTime, forceIntoProject: boolean = true,): number {
-    const start = this.get("start",) as TjTime | undefined;
+  dateToIdx(
+    date: Instant | ZonedDateTime | PlainDate,
+    forceIntoProject: boolean = true,
+  ): number {
+    let instant: Instant;
+    if (date instanceof temporal.Instant) {
+      instant = date;
+    } else if (date instanceof temporal.ZonedDateTime) {
+      instant = date.toInstant();
+    } else if (date instanceof temporal.PlainDate) {
+      instant = plainDateToZonedDateTime(date, this.timezone,).toInstant();
+    } else {
+      throw new TjArgumentError(
+        "Project date must be an Instant, ZonedDateTime, or PlainDate",
+      );
+    }
+
+    const start = this.start;
     if (!start) {
       return 0;
     }
-    const end = this.get("end",) as TjTime | undefined;
+    if (this.scoreboard) {
+      return this.scoreboard.dateToIdx(instant, forceIntoProject,);
+    }
+
+    const startInstant = start.toInstant();
+    const end = this.end;
     const granularity = (this.get("scheduleGranularity",) as number) ?? 3600;
-    if (end && date.toSeconds() > end.toSeconds()) {
-      if (!forceIntoProject) {
-        throw new TjError(
-          `Date ${date} is out of project time range ` +
-            `(${start} - ${end})`,
+    const slotNanoseconds = BigInt(granularity,) * 1_000_000_000n;
+    if (end) {
+      const endInstant = end.toInstant();
+      if (temporal.Instant.compare(instant, endInstant,) > 0) {
+        if (!forceIntoProject) {
+          throw new TjError(
+            `Date ${date.toString()} is out of project time range ` +
+              `(${start.toString()} - ${end.toString()})`,
+          );
+        }
+        const spanNanoseconds = endInstant.epochNanoseconds -
+          startInstant.epochNanoseconds;
+        return Number(
+          (spanNanoseconds + slotNanoseconds - 1n) / slotNanoseconds,
         );
       }
-      const size = this.scoreboard?.size ??
-        Math.ceil((end.toSeconds() - start.toSeconds()) / granularity,) + 1;
-      return size - 1;
     }
-    if (date.toSeconds() < start.toSeconds()) {
+    if (temporal.Instant.compare(instant, startInstant,) < 0) {
       if (!forceIntoProject) {
         throw new TjError(
-          `Date ${date} is out of project time range ` +
-            `(${start} - ${end})`,
+          `Date ${date.toString()} is out of project time range ` +
+            `(${start.toString()} - ${end?.toString() ?? ""})`,
         );
       }
       return 0;
     }
-    const diff = date.toSeconds() - start.toSeconds();
-    return Math.floor(diff / granularity,);
+    return Number(
+      (instant.epochNanoseconds - startInstant.epochNanoseconds) /
+        slotNanoseconds,
+    );
   }
 
   isWorkingTime(sbIdx: number,): boolean {
@@ -998,13 +1112,12 @@ export class Project implements ProjectLike {
     return list;
   }
 
-  /** Biggest scheduling granularity the local time zone allows, in seconds. */
-  static maxScheduleGranularity(): number {
-    // Ruby: Time.gm(2000, 1, 1).getlocal.min — the minutes of the local clock in
-    // the active time zone (TjTime.setTimeZone updates the global zone).
+  /** Biggest scheduling granularity the given time zone allows, in seconds. */
+  static maxScheduleGranularity(timezone: string = "UTC",): number {
+    const zone = validateTimeZone(timezone,);
     const offsetSec = getOffsetSeconds(
-      Date.UTC(2000, 0, 1,) / 1000,
-      TjTime.getTimeZone(),
+      temporal.Instant.from("2000-01-01T00:00:00Z",),
+      zone,
     );
     const min = ((Math.round(offsetSec / 60,) % 60) + 60) % 60;
     if (min === 0) return 3600;
@@ -1091,19 +1204,19 @@ export class Project implements ProjectLike {
   /** Allocates both scoreboards, one slot per granularity step. */
   private initScoreboards(): void {
     // Create scoreboard and mark all slots as unavailable
-    const start = this.get("start",) as TjTime;
-    const end = this.get("end",) as TjTime;
+    const start = this.start!;
+    const end = this.end!;
     const granularity = this.get("scheduleGranularity",) as number;
     this.scoreboard = new Scoreboard(
-      start.toDate(),
-      end.toDate(),
+      start.toInstant(),
+      end.toInstant(),
       granularity,
       2,
     );
     // And the same for another scoreboard.
     this.scoreboardNoLeaves = new Scoreboard(
-      start.toDate(),
-      end.toDate(),
+      start.toInstant(),
+      end.toInstant(),
       granularity,
       2,
     );
@@ -1117,27 +1230,23 @@ export class Project implements ProjectLike {
     for (let i = 0; i < scoreboardSize; i++) {
       if (
         workinghours &&
-        (workinghours as { onShift?: (arg: TjTime | number,) => boolean })
-          .onShift?.(
-            TjTime.fromDate(date,),
-          )
+        (workinghours as { onShift?: (arg: Instant | number,) => boolean })
+          .onShift?.(date,)
       ) {
         this.scoreboard.set(i, null,);
         this.scoreboardNoLeaves.set(i, null,);
       }
-      date = new Date(date.getTime() + delta * 1000,);
+      date = date.add({ seconds: delta, },);
     }
 
     // Mark all global leave slots as such
     const leaves = this.get("leaves",) as unknown;
     if (leaves) {
       for (
-        const leave of leaves as { interval: { start: TjTime; end: TjTime } }[]
+        const leave of leaves as { interval: TimeInterval }[]
       ) {
-        const startIdx = this.scoreboard.dateToIdx(
-          leave.interval.start.toDate(),
-        );
-        const endIdx = this.scoreboard.dateToIdx(leave.interval.end.toDate(),);
+        const startIdx = this.scoreboard.dateToIdx(leave.interval.start,);
+        const endIdx = this.scoreboard.dateToIdx(leave.interval.end,);
         for (let i = startIdx; i < endIdx; i++) {
           // If the slot is nil or set to 4 then don't set the time-off bit.
           const sb = this.scoreboard.get(i,);
@@ -1160,12 +1269,12 @@ export class Project implements ProjectLike {
     scIdx: number,
     usedResources: Resource[],
   ): void {
-    const start = this.get("start",) as TjTime;
-    const end = this.get("end",) as TjTime;
+    const start = this.start!;
+    const end = this.end!;
     const granularity = this.get("scheduleGranularity",) as number;
     this.resourceAvailability = new Scoreboard(
-      start.toDate(),
-      end.toDate(),
+      start.toInstant(),
+      end.toInstant(),
       granularity,
     );
 

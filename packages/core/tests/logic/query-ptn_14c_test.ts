@@ -13,22 +13,20 @@ import { assert, assertEquals, } from "@std/assert";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { Query, } from "../../src/query/query.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
 
-Deno.env.set("TZ", "UTC",);
-TjTime.setTimeZone("UTC",);
-
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** Query mínima para um atributo compartilhado de uma propriedade. */
 function makeQuery(
   project: Project,
   property: Task,
   attributeId: string,
-  start: TjTime,
-  end: TjTime,
+  start: ZonedDateTime,
+  end: ZonedDateTime,
 ): Query {
   return new Query({
     project,

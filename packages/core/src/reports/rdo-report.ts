@@ -42,7 +42,13 @@ import type { PropertyTreeNode, } from "../model/property-tree-node.ts";
 import type { TableColumnDefinition, } from "./table-column-definition.ts";
 import type { XMLElementLike, } from "../xml/xml-element-like.ts";
 import type { Picture, PictureAlign, } from "../model/picture.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  plainDateToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
+import { formatJournalDate, } from "../model/journal-query-adapter.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import { ReportBase, } from "./report-base.ts";
 import {
@@ -342,7 +348,7 @@ export class RdoReport extends ReportBase {
   private buildByDate(): RdoGroup[] {
     const byDay = new Map<string, JournalEntry[]>();
     for (const entry of this.periodEntries()) {
-      const key = entry.date.to_s(DATE_FORMAT,);
+      const key = formatJournalDate(entry.date, DATE_FORMAT,);
       const bucket = byDay.get(key,);
       if (bucket) bucket.push(entry,);
       else byDay.set(key, [entry,],);
@@ -351,10 +357,13 @@ export class RdoReport extends ReportBase {
     const groups: RdoGroup[] = [];
     for (const day of [...byDay.keys(),].sort()) {
       const entries = byDay.get(day,)!;
-      const dayStart = entries[0]!.date.midnight();
+      const dayStart = plainDateToZonedDateTime(
+        entries[0]!.date.toPlainDate(),
+        entries[0]!.date.timeZoneId,
+      );
       const [startIdx, endIdx,] = this.idxRange(
         dayStart,
-        dayStart.sameTimeNextDay(),
+        dayStart.add({ days: 1, },),
       );
       groups.push(
         this.makeGroup(day, day, entries, null, [startIdx, endIdx,],),
@@ -480,7 +489,7 @@ export class RdoReport extends ReportBase {
     range: [number, number,],
   ): RdoGroup {
     const sorted = [...entries,].sort((a, b,) =>
-      a.date.compareTo(b.date,) || 0
+      temporal.Instant.compare(a.date.toInstant(), b.date.toInstant(),)
     );
     const tasks = this.tasksOf(sorted, entity,);
     return {
@@ -658,7 +667,13 @@ export class RdoReport extends ReportBase {
         ? this.currentOf(kid, taskEntries, true,)
         : (taskEntries.get(kid,)?.at(-1,) ?? null);
       if (!candidate) continue;
-      if (!best || candidate.date.compareTo(best.date,) > 0) best = candidate;
+      if (
+        !best ||
+        temporal.Instant.compare(
+            candidate.date.toInstant(),
+            best.date.toInstant(),
+          ) > 0
+      ) best = candidate;
     }
     return best;
   }
@@ -691,7 +706,7 @@ export class RdoReport extends ReportBase {
 
     const pictures = this.picturesOf(entry,);
     return {
-      date: entry.date.to_s(DATE_FORMAT,),
+      date: formatJournalDate(entry.date, DATE_FORMAT,),
       headline: entry.headline,
       summary: entry.summary,
       details: entry.details,
@@ -1032,13 +1047,15 @@ export class RdoReport extends ReportBase {
   }
 
   /** Period of the report (defaults to the project period). */
-  private periodRange(): [TjTime | null, TjTime | null,] {
-    const start = (this.a("start",) ?? this.project.get("start",)) as
-      | TjTime
-      | undefined;
-    const end = (this.a("end",) ?? this.project.get("end",)) as
-      | TjTime
-      | undefined;
+  private periodRange(): [ZonedDateTime | null, ZonedDateTime | null,] {
+    const start = queryDateFromLegacy(
+      this.a("start",) ?? this.project.get("start",),
+      this.project.timezone,
+    );
+    const end = queryDateFromLegacy(
+      this.a("end",) ?? this.project.get("end",),
+      this.project.timezone,
+    );
     return [start ?? null, end ?? null,];
   }
 
@@ -1046,20 +1063,20 @@ export class RdoReport extends ReportBase {
   private periodJson(): { start: string | null; end: string | null } {
     const [start, end,] = this.periodRange();
     return {
-      start: start ? start.to_s(DATE_FORMAT,) : null,
-      end: end ? end.to_s(DATE_FORMAT,) : null,
+      start: start ? formatJournalDate(start, DATE_FORMAT,) : null,
+      end: end ? formatJournalDate(end, DATE_FORMAT,) : null,
     };
   }
 
   /** Converts a date interval into scheduling slot indices. */
   private idxRange(
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | null,
+    end: ZonedDateTime | null,
   ): [number, number,] {
     if (!start || !end) return [0, 0,];
     return [
-      this.project.dateToIdx(start,),
-      this.project.dateToIdx(end,),
+      this.project.dateToIdx(start.toInstant(),),
+      this.project.dateToIdx(end.toInstant(),),
     ];
   }
 

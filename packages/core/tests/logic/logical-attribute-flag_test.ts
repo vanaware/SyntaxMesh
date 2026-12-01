@@ -15,8 +15,8 @@ import { LogicalOperation, } from "../../src/logic/logical-operation.ts";
 import { isQuery, } from "../../src/logic/type-guards.ts";
 import { Query, } from "../../src/query/query.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { TjError, } from "../../src/model/errors.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("type-guards isQuery (11.2.3.1)", () => {
   it("true para Query", () => {
@@ -164,14 +164,14 @@ describe("LogicalFlag como journal.hideJournalEntry (16.18)", () => {
     const task = new Task(project, "t1", "T1", null,);
     const secreta = new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-01-10",),
+      parseTjDate("2026-01-10", "UTC",),
       "secreta",
       task,
     );
     secreta.flags = ["secret",];
     new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-01-11",),
+      parseTjDate("2026-01-11", "UTC",),
       "publica",
       task,
     );
@@ -186,7 +186,7 @@ describe("LogicalFlag como journal.hideJournalEntry (16.18)", () => {
     const task = new Task(project, "t1", "T1", null,);
     new JournalEntry(
       project.journal,
-      TjTime.fromString("2026-01-10",),
+      parseTjDate("2026-01-10", "UTC",),
       "uma",
       task,
     );

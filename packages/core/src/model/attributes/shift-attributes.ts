@@ -6,7 +6,17 @@ import { LeaveListAttribute, } from "../../attributes/time-interval/leave-list-a
 import { LeaveList, } from "../leave.ts";
 import { BooleanAttribute, } from "../../attributes/scalar/boolean-attribute.ts";
 import { WorkingHoursAttribute, } from "../../attributes/time-interval/working-hours-attribute.ts";
-import { currentTimeZone, } from "../../time/timezone.ts";
+import { type WorkingHours, } from "../../calendar/working-hours.ts";
+
+/** Canonical Temporal values stored by shift working hours, leaves, and timezone. */
+export interface ShiftTemporalAttributeTypes {
+  leaves: LeaveList;
+  timezone: string;
+  workinghours: WorkingHours;
+}
+
+/** All temporal shift attributes are scenario-scoped. */
+export type ShiftScenarioTemporalAttributeTypes = ShiftTemporalAttributeTypes;
 
 /**
  * Registers the shift-specific attributes (8 attributes).

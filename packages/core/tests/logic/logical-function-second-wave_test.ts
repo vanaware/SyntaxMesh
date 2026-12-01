@@ -3,7 +3,7 @@
  *
  * Cobre as funções que passaram de stub `NotYetImplementedError` para
  * implementação real depois da conclusão das Fases 7/8.1:
- *  - G1.2 parsing/validação de argumentos-data (`TjTime` ou string).
+ *  - G1.2 parsing/validação de argumentos-data (`ZonedDateTime` ou string).
  *  - G1.3 `isactive` no caminho tipado (`TaskScenario#getAllocatedTime`).
  *  - G2  `startsafter/startsbefore/endsafter/endsbefore`, `isallocated(ToProject)`.
  *  - G3  `hasassignment`, `isusedat`, `isused`, `isusedatproject` (material).
@@ -25,7 +25,10 @@ import { Material, } from "../../src/model/material.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { CostEvent, } from "../../src/accounting/cost-event.ts";
 import type { AttributionRule, } from "../../src/model/cost-event.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  parseDate,
+  plainDateToZonedDateTime,
+} from "../../src/time/temporal.ts";
 import type { PropertyTreeNode, } from "../../src/model/property-tree-node.ts";
 import { LogicalFunction, } from "../../src/logic/logical-function.ts";
 import { LogicalAttribute, } from "../../src/logic/logical-attribute.ts";
@@ -46,7 +49,7 @@ function evalFn(
   return fn.eval(expr,);
 }
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,) => plainDateToZonedDateTime(parseDate(s,), "UTC",);
 
 describe("LogicalFunction — 2ª onda (Complemento Fase 11 §6)", () => {
   let project: Project;
@@ -64,7 +67,7 @@ describe("LogicalFunction — 2ª onda (Complemento Fase 11 §6)", () => {
   // G1.2 — argumentos-data
   // --------------------------------------------------
   describe("G1.2 argumentos-data", () => {
-    it("aceita TjTime direto (caminho do parser `!date`)", () => {
+    it("aceita ZonedDateTime direto (caminho do parser `!date`)", () => {
       task.setForScenario("start", D("2026-03-01",), 0,);
       const fn = new LogicalFunction("startsafter",);
       fn.setArguments(["t1", D("2026-01-15",),],);
@@ -405,7 +408,7 @@ describe("LogicalFunction — review (a)–(g)", () => {
   });
 
   it("(f) datas fora do plano clampam — isallocated não lança", () => {
-    // TjTime suporta 1970–2035; 1999/2030 ficam fora do plano 2026.
+    // LegacyTime suporta 1970–2035; 1999/2030 ficam fora do plano 2026.
     const fn = new LogicalFunction("isallocated",);
     fn.setArguments(["r1", "1999-01-01", "1999-02-01",],);
     assertEquals(evalFn(fn, project, task,), false,);
@@ -417,10 +420,12 @@ describe("LogicalFunction — review (a)–(g)", () => {
   it("(f) dateToIdx fiel: antes → 0, depois → último slot, fora sem clamp → erro", () => {
     assertEquals(project.dateToIdx(D("1999-01-01",),), 0,);
     // Último slot = ceil((end - start) / granularity): plano 2026 → 8736.
-    const start = (project.get("start",) as TjTime).toSeconds();
-    const end = (project.get("end",) as TjTime).toSeconds();
-    const size = project.scoreboard?.size ??
-      Math.ceil((end - start) / 3600,) + 1;
+    const start = project.start!.toInstant();
+    const end = project.end!.toInstant();
+    const seconds = Number(
+      (end.epochNanoseconds - start.epochNanoseconds) / 1_000_000_000n,
+    );
+    const size = project.scoreboard?.size ?? Math.ceil(seconds / 3600,) + 1;
     assertEquals(project.dateToIdx(D("2030-01-01",),), size - 1,);
     assertThrows(
       () => project.dateToIdx(D("1999-01-01",), false,),

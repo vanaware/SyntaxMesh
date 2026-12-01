@@ -20,9 +20,11 @@ import { Material, } from "../../src/model/material.ts";
 import { type Journal, JournalEntry, } from "../../src/model/journal.ts";
 import type { JournalQueryLike, } from "../../src/model/journal.ts";
 import type { RichTextIntermediate, } from "../../src/richtext/rich-text-intermediate.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
+import { Query, } from "../../src/query/query.ts";
+import { legacyJournalQuery, } from "../../src/model/journal-query-adapter.ts";
 
-const D = (s: string,) => TjTime.fromString(s,);
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00Z[UTC]`,);
 
 /** Cria e registra uma entrada (o construtor já chama `addEntry`). */
 function entry(
@@ -450,5 +452,32 @@ describe("Journal#alertLevel / #alertEntries (16.3)", () => {
     // Só a entrada mais recente conta como "corrente".
     const got = journal.alertEntries(D("2026-12-31",), t, 1, null, q,);
     assertEquals(got.map((e,) => e.headline), ["vermelho-b",],);
+  });
+});
+
+describe("Journal Query temporal adapter (25.4.13)", () => {
+  it("preserva janelas canônicas sem perder o instante", () => {
+    const project = createTestProject(1,);
+    const start = temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",);
+    const end = temporal.ZonedDateTime.from("2026-01-02T00:00:00Z[UTC]",);
+    const query = new Query({ project, start, end, timeFormat: "%Y-%m-%d", },);
+
+    const legacy = legacyJournalQuery(query,);
+
+    assertEquals(legacy.start, start,);
+    assertEquals(legacy.end, end,);
+    assertEquals(legacy.timeFormat, "%Y-%m-%d",);
+  });
+
+  it("encaminha a escrita de rti para o Query original", () => {
+    const query = new Query({ project: createTestProject(1,), },);
+    const legacy = legacyJournalQuery(query,);
+    const rti = { richText: { inputText: "journal", }, };
+
+    legacy.rti = rti;
+    assertEquals(query.rti, rti,);
+
+    query.rti = null;
+    assertEquals(legacy.rti, null,);
   });
 });

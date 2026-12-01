@@ -12,16 +12,13 @@
  *     `this.constructor.name`, which is only safe because the build runs with
  *     `minify: false` + `keepNames: true` (scripts/esbuild.jsonc).
  *   - `@uid = uid + "-#{@type}"` — the suffix is the upper-cased type.
- *   - `DTSTAMP` is the **serialization time**, not the document's
- *     (`TjTime.new.utc` in Ruby), which makes the output non-deterministic by
- *     nature — the tests compare by prefix/suffix, never the DTSTAMP.
- *   - We do **not** call `.utc()` here nor in `creationDate`/`lastModified`.
- *     In Ruby `TjTime#utc` preserves the instant (`Time#gmtime` only changes the
- *     rendering zone) and the document's `dateTime` already formats with
- *     `'UTC'`, so `.utc` is redundant. In our port `TjTime.utc()` **shifts** the
- *     epoch to simulate the zone; combining it with `to_s(fmt, 'UTC')` would
- *     shift twice. Keeping the instant and formatting in UTC gives the same
- *     result as Ruby.
+ *   - `DTSTAMP` is the **serialization time**, not the document's (Ruby's
+ *     `LegacyTime.new.utc`), which makes the output non-deterministic by nature —
+ *     the tests compare by prefix/suffix, never the DTSTAMP.
+ *   - The port keeps a single canonical "now" instant (`Instant` → `ZonedDateTime`
+ *     in UTC, Phase 25) for DTSTAMP and does **not** shift the zone before
+ *     formatting: `ICalendar#dateTime` already formats in UTC, matching Ruby
+ *     where `Time#gmtime` only changes the rendering zone, not the instant.
  *   - `DESCRIPTION` and `RELATED-TO` are emitted when the value **is not null**:
  *     in Ruby the empty string is *truthy*, so `description = ''` prints the
  *     empty line. The port preserves that with `!== null`.
@@ -31,7 +28,8 @@
  * @see docs/taskjuggler/lib/taskjuggler/ICalendar.rb:32-94
  */
 
-import { TjTime, } from "../time/tj-time.ts";
+import { instantToZonedDateTime, temporal, } from "../time/temporal.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 import type { ICalendar, } from "./i-calendar.ts";
 import { Person, } from "./person.ts";
 
@@ -64,7 +62,7 @@ export abstract class Component {
   /** Summary line of the component. */
   protected readonly summary: string;
   /** Start instant (`DTSTART`). */
-  protected readonly startDate: TjTime;
+  protected readonly startDate: ZonedDateTime;
   /** `@attendees = []` */
   protected readonly attendees: Person[] = [];
 
@@ -80,7 +78,7 @@ export abstract class Component {
     ical: ICalendar,
     uid: string,
     summary: string,
-    startDate: TjTime,
+    startDate: ZonedDateTime,
   ) {
     this.ical = ical;
     // Ruby: self.class.to_s.split('::').last.upcase
@@ -103,7 +101,9 @@ export abstract class Component {
   /** Component serialization (`block` reproduces Ruby's `yield`). */
   to_s(block?: ComponentBlock,): string {
     const str = `BEGIN:V${this.type}\n` +
-      `DTSTAMP:${this.dateTime(TjTime.now(),)}\n` +
+      `DTSTAMP:${
+        this.dateTime(instantToZonedDateTime(temporal.Now.instant(), "UTC",),)
+      }\n` +
       `CREATED:${this.dateTime(this.ical.creationDate,)}\n` +
       `UID:${this.uid}\n` +
       `LAST-MODIFIED:${this.dateTime(this.ical.lastModified,)}\n` +
@@ -131,7 +131,7 @@ export abstract class Component {
   }
 
   /** Ruby `dateTime(date)` — delegates formatting to the document. */
-  protected dateTime(date: TjTime,): string {
+  protected dateTime(date: ZonedDateTime,): string {
     return this.ical.dateTime(date,);
   }
 }

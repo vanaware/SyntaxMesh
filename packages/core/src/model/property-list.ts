@@ -4,7 +4,7 @@ import { SourceFileInfo, } from "../source-file-info.ts";
 import type { Query, } from "../query/query.ts";
 import type { AttributeType, } from "../attributes/attribute-type.ts";
 
-/** Value with its own comparison (Ruby `<=>`), such as `TjTime`. */
+/** Value with its own comparison (Ruby `<=>`), such as Temporal instants. */
 type ComparableValue = { compareTo: (other: ComparableValue,) => number };
 
 /**
@@ -326,7 +326,7 @@ export class PropertyList<T extends PropertyTreeNode = PropertyTreeNode,> {
    * Comparator applying every sort level in turn.
    *
    * Values are compared by type: strings with `localeCompare`, numbers by
-   * subtraction, and objects exposing `compareTo` (such as `TjTime`) through
+   * subtraction, and objects exposing `compareTo` (such as Temporal values) through
    * that method — comparing a timestamp as text would tie tasks that start on
    * the same day at different hours and change the report order.
    */
@@ -367,9 +367,9 @@ export class PropertyList<T extends PropertyTreeNode = PropertyTreeNode,> {
           return up ? aValue - bValue : bValue - aValue;
         }
 
-        // Comparable objects (`TjTime` and derivatives): Ruby uses
+        // Comparable objects (Temporal values and derivatives): Ruby uses
         // `aVal <=> bVal`. Without this the string fallback would compare only
-        // the date part of a `TjTime`, tying tasks that start on the same day
+        // the date part of a zoned value, tying tasks that start on the same day
         // at different hours — and the tie-break ended up changing the report
         // order.
         const aCmp = aValue as unknown as ComparableValue;

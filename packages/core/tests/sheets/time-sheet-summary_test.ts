@@ -31,10 +31,11 @@ import {
   RESOURCE_INTRO,
   TimeSheetSummary,
 } from "../../src/sheets/time-sheet-summary.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { fakeOpfs, } from "../helpers/fake-opfs.ts";
 
-/** Relógio fixo: o nome do `.eml` da outbox depende dele. */
-const FIXED_NOW = new Date(2026, 4, 18, 10, 0, 0,);
+/** Relógio fixo (Instant UTC às 10h): o nome do `.eml` da outbox depende dele. */
+const FIXED_NOW = temporal.Instant.from("2026-05-18T10:00:00Z",);
 const DATE = "2026-05-18";
 const TEMPLATE_DIR = "TimeSheetTemplates";
 const SHEET_DIR = "TimeSheets";

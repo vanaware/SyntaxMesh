@@ -14,7 +14,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { Navigator, NavigatorElement, } from "../../src/reports/navigator.ts";
 import { PropertyList, } from "../../src/model/property-list.ts";
@@ -22,6 +21,7 @@ import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { LogicalOperation, } from "../../src/logic/logical-operation.ts";
 import { RTFNavigator, } from "../../src/richtext/handlers/rtf-navigator.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("NavigatorElement (14.21.1)", () => {
   it("constructor: parent/label/url, elements=[] e current=false", () => {
@@ -97,8 +97,8 @@ describe("Navigator (14.21.2)", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     report = new Report(project, "root", "root", null,);
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     report.set("formats", ["html",],);
     report.set("title", null,);
@@ -280,8 +280,8 @@ describe("RTFNavigator (14.21.3)", () => {
   it("delegar para navigator.to_html quando id resolvido (14.21.3.3)", () => {
     const proj = createTestProject(1,);
     const rep = new Report(proj, "r", "r", null,);
-    rep.set("start", TjTime.fromString("2026-01-01",),);
-    rep.set("end", TjTime.fromString("2026-12-31",),);
+    rep.set("start", parseTjDate("2026-01-01", "UTC",),);
+    rep.set("end", parseTjDate("2026-12-31", "UTC",),);
     rep.set("formats", ["html",],);
     proj.reportContexts.push(new ReportContext(proj, rep,),);
     const nav = new Navigator("main", proj,);

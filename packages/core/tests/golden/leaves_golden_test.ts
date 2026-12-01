@@ -6,15 +6,16 @@
  * `LeaveAllowanceList#balance` (janela `[start, end)`, provisões negativas e
  * tipos misturados) e os erros de tipo inválido.
  *
- * O fuso é fixado em UTC (como no oracle) porque `TjTime#to_s` embute o
- * offset e `Leave#to_s` interpola o intervalo.
+ * O fuso é fixado em UTC (como no oracle) via o argumento explícito de
+ * `parseTjDate`, porque o `to_s` canônico embute o offset e `Leave#to_s`
+ * interpola o intervalo.
  *
  * @see scripts/golden/leaves.rb
  * @see docs/taskjuggler/lib/taskjuggler/LeaveList.rb
  */
-import { afterAll, beforeAll, describe, it, } from "@std/testing/bdd";
+import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, assertThrows, } from "@std/assert";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { parseTjDate, temporal, } from "../../src/time/temporal.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import {
   Leave,
@@ -52,8 +53,8 @@ interface GoldenCase {
 
 function interval(spec: LeaveSpec,): TimeInterval {
   return new TimeInterval(
-    TjTime.fromString(spec.start,),
-    TjTime.fromString(spec.end,),
+    parseTjDate(spec.start, "UTC",).toInstant(),
+    parseTjDate(spec.end, "UTC",).toInstant(),
   );
 }
 
@@ -77,7 +78,7 @@ function buildAllowances(specs: AllowanceSpec[],): LeaveAllowanceList {
     list.push(
       new LeaveAllowance(
         spec.type as LeaveTypeLike,
-        TjTime.fromString(spec.date,),
+        temporal.PlainDate.from(spec.date,),
         spec.slots,
       ),
     );
@@ -110,8 +111,8 @@ function run(c: GoldenCase,): unknown {
       const allowances = buildAllowances(input.allowances ?? [],);
       return allowances.balance(
         input.type as LeaveTypeLike,
-        TjTime.fromString(input.start!,),
-        TjTime.fromString(input.end!,),
+        temporal.PlainDate.from(input.start!,),
+        temporal.PlainDate.from(input.end!,),
       );
     }
   }
@@ -126,14 +127,6 @@ function loadCases(): GoldenCase[] {
 }
 
 describe("leaves golden (16.19)", () => {
-  const previousZone = TjTime.getTimeZone();
-  beforeAll(() => {
-    TjTime.setTimeZone("UTC",);
-  },);
-  afterAll(() => {
-    TjTime.setTimeZone(previousZone,);
-  },);
-
   const cases = loadCases();
 
   it("tem pelo menos 15 casos", () => {

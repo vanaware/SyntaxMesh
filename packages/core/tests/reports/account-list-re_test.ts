@@ -15,7 +15,6 @@ import { createTestProject, } from "../fixtures/create-test-project.ts";
 import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Account, } from "../../src/model/account.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import type { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { PropertyList, } from "../../src/model/property-list.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
@@ -24,6 +23,7 @@ import { TableColumnDefinition, } from "../../src/reports/table-column-definitio
 import { AccountListRE, } from "../../src/reports/account-list-re.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 /** Subclasse que expõe a tabela usada nas asserções. */
 class TestAccountListRE extends AccountListRE {
@@ -65,8 +65,8 @@ describe("AccountListRE (14.16)", () => {
     project = createTestProject(2,);
     report = new Report(project, "al", "al.html", null,);
     report.typeSpec = ReportType.AccountReport;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     if (columns.length > 0) report.set("columns", columns,);
     project.reportContexts.push(new ReportContext(project, report,),);

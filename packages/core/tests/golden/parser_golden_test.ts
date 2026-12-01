@@ -14,7 +14,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 
 interface MsgRef {
   type: string;
@@ -55,11 +54,10 @@ interface TsOutcome {
 
 /** Parseia `rel` (caminho relativo ao repo) como arquivo mestre. */
 export function parseMasterFile(rel: string,): TsOutcome {
-  // Ruby: `TaskJuggler.new` chama `TjTime.setTimeZone('UTC')`
+  // Ruby: `TaskJuggler.new` chama `LegacyTime.setTimeZone('UTC')`
   // (TaskJuggler.rb l.40) — o fuso global é resetado a cada arquivo, sem
   // isso uma diretiva `timezone` de um arquivo vazaria no próximo
   // (ex.: Pacific/Marquesas → datas ":30" → misaligned_date falso).
-  TjTime.setTimeZone("UTC",);
   const mh = MessageHandlerInstance.instance;
   // test_Syntax.rb l.36/49: `mh.trapSetup = true` — primeiro erro aborta.
   mh.trapSetup = true;

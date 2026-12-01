@@ -18,12 +18,13 @@ import { Material, } from "../../src/model/material.ts";
 import { Task, } from "../../src/model/task.ts";
 import { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import { MaterialBooking, } from "../../src/model/material-booking.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
 import { MaterialListRE, } from "../../src/reports/material-list-re.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /** `materialreport` com as colunas de custo/quantidade. */
 function makeReport(project: Project,): Report {

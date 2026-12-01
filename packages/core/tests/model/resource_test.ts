@@ -13,7 +13,7 @@ import {
   ShiftAssignments,
 } from "../../src/scheduling/shift-assignments.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { parseTjDate, temporal, } from "../../src/time/temporal.ts";
 import {
   Leave,
   LeaveAllowanceList,
@@ -230,7 +230,10 @@ describe("ResourceScenario.onShift?", () => {
 
   beforeEach(() => {
     project = createTestProject(2,);
-    project.set("start", TjTime.fromDate(new Date("2026-01-01T00:00:00Z",),),);
+    project.set(
+      "start",
+      temporal.ZonedDateTime.from("2026-01-01T00:00:00[UTC]",),
+    );
     project.set("scheduleGranularity", 3600,);
     resource = new Resource(project, "res1", "Resource 1", null,);
     scenario = resource.scenarioData(0,);
@@ -239,10 +242,13 @@ describe("ResourceScenario.onShift?", () => {
 
   it("usa workinghours quando shifts não atribuídos", () => {
     // 2026-01-05 é segunda-feira.
-    const start = new Date("2026-01-05T00:00:00Z",);
-    const end = new Date("2026-01-12T00:00:00Z",);
+    const start = temporal.Instant.from("2026-01-05T00:00:00Z",);
+    const end = temporal.Instant.from("2026-01-12T00:00:00Z",);
     const wh = new WorkingHours(3600, start, end,);
-    wh.setWorkingHours(1, [[9 * 60 * 60, 17 * 60 * 60,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     resource.setForScenario("workinghours", wh, 0,);
 
     // sbIdx 10 = 2026-01-05T10:00Z (Monday 10am)
@@ -258,17 +264,20 @@ describe("ResourceScenario.onShift?", () => {
   });
 
   it("prioriza shifts sobre workinghours", () => {
-    const start = new Date("2026-01-01T00:00:00Z",);
-    const end = new Date("2026-01-08T00:00:00Z",);
+    const start = temporal.Instant.from("2026-01-01T00:00:00Z",);
+    const end = temporal.Instant.from("2026-01-08T00:00:00Z",);
     const wh = new WorkingHours(3600, start, end,);
-    wh.setWorkingHours(1, [[9 * 60 * 60, 17 * 60 * 60,],],);
+    wh.setWorkingHours(1, [[
+      temporal.PlainTime.from("09:00",),
+      temporal.PlainTime.from("17:00",),
+    ],],);
     resource.setForScenario("workinghours", wh, 0,);
 
     const shift = new Shift(project, "night", "Night", null,);
     const shiftScenario = shift.scenarioData(0,);
     const interval = new TimeInterval(
-      TjTime.fromDate(new Date("2026-01-01T20:00:00Z",),),
-      TjTime.fromDate(new Date("2026-01-02T04:00:00Z",),),
+      temporal.Instant.from("2026-01-01T20:00:00Z",),
+      temporal.Instant.from("2026-01-02T04:00:00Z",),
     );
     const sas = new ShiftAssignments();
     sas.project = project;
@@ -307,8 +316,8 @@ describe("Resource: atributos de licença (Fase 16)", () => {
     const leave = new Leave(
       "holiday",
       new TimeInterval(
-        TjTime.fromString("2026-01-01",),
-        TjTime.fromString("2026-01-02",),
+        parseTjDate("2026-01-01", "UTC",).toInstant(),
+        parseTjDate("2026-01-02", "UTC",).toInstant(),
       ),
       "Ano Novo",
     );

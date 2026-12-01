@@ -14,6 +14,7 @@
  * @see docs/syntaxmesh/fases/fase-18-time-status-sheets.md (18.10)
  */
 
+import { type PlainDate, temporal, } from "../time/temporal.ts";
 import { baseName, } from "./email-message.ts";
 import { SheetSender, } from "./sheet-sender.ts";
 
@@ -39,8 +40,15 @@ immediately and re-request this template.
 
 `;
 
-/** `YYYY-MM-DD` → local `Date` at midnight (Ruby `Time.local(*split('-'))`). */
-function parseLocalDate(text: string,): Date | null {
+/**
+ * `YYYY-MM-DD` → `PlainDate` (canonical, host-timezone independent).
+ *
+ * The defaulters scan only **orders** calendar dates (folder names and the
+ * report period), so a pure `PlainDate` — not a moment in time — is the right
+ * type; this removes the legacy `new Date(y, m, d)` host-local construction.
+ * Returns `null` for malformed labels so the caller can skip them, as before.
+ */
+function parseReportDate(text: string,): PlainDate | null {
   const parts = text.split("-",);
   if (parts.length !== 3) return null;
   const year = Number(parts[0],);
@@ -49,7 +57,11 @@ function parseLocalDate(text: string,): Date | null {
   if (![year, month, day,].every((value,) => Number.isFinite(value,))) {
     return null;
   }
-  return new Date(year, month - 1, day,);
+  try {
+    return new temporal.PlainDate(year, month, day,);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -108,20 +120,20 @@ export class StatusSheetSender extends SheetSender {
       return [];
     }
 
-    const reportDate = parseLocalDate(this.date,);
+    const reportDate = parseReportDate(this.date,);
     if (reportDate === null) return [];
 
-    const dirs: { name: string; date: Date }[] = [];
+    const dirs: { name: string; date: PlainDate }[] = [];
     for (const name of names) {
       const base = baseName(name,);
-      const date = parseLocalDate(base,);
+      const date = parseReportDate(base,);
       if (date !== null) dirs.push({ name: base, date, },);
     }
-    dirs.sort((a, b,) => a.date.getTime() - b.date.getTime());
+    dirs.sort((a, b,) => temporal.PlainDate.compare(a.date, b.date,));
 
     let timeSheetDir: string | null = null;
     for (const dir of dirs) {
-      if (dir.date.getTime() < reportDate.getTime()) {
+      if (temporal.PlainDate.compare(dir.date, reportDate,) < 0) {
         timeSheetDir = dir.name;
       } else {
         break;

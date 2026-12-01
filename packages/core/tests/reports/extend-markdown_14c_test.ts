@@ -18,7 +18,6 @@ import { beforeAll, describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TaskListRE, } from "../../src/reports/task-list-re.ts";
 import { TableReport, } from "../../src/reports/table-report.ts";
@@ -80,7 +79,6 @@ describe("consumo de extend markdown nos relatórios (14C.19)", () => {
 
   beforeAll(() => {
     MessageHandlerInstance.instance.reset();
-    TjTime.setTimeZone("UTC",);
     const path = new URL(
       "../fixtures/ext/10c-extend-markdown.tjp",
       import.meta.url,

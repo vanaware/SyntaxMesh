@@ -11,18 +11,29 @@
 import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, } from "@std/assert";
 
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Event, } from "../../src/ical/event.ts";
 import { ICalendar, } from "../../src/ical/i-calendar.ts";
 import { Journal, } from "../../src/ical/journal.ts";
 import { Todo, } from "../../src/ical/todo.ts";
 
-const START = TjTime.fromSeconds(1767283200,); // 2026-01-01T16:00:00Z
-const END = TjTime.fromSeconds(1767369600,); // 2026-01-02T16:00:00Z
+/** Unix epoch seconds → canonical UTC `ZonedDateTime` (replaces `LegacyTime.fromSeconds`). */
+const zoned = (epochSeconds: number,): ZonedDateTime =>
+  instantToZonedDateTime(
+    temporal.Instant.fromEpochMilliseconds(epochSeconds * 1000,),
+    "UTC",
+  );
+
+const START = zoned(1767283200,); // 2026-01-01T16:00:00Z
+const END = zoned(1767369600,); // 2026-01-02T16:00:00Z
 
 function doc(): ICalendar {
   const ical = new ICalendar("p",);
-  ical.creationDate = TjTime.fromSeconds(1767312240,);
+  ical.creationDate = zoned(1767312240,);
   ical.lastModified = ical.creationDate;
   return ical;
 }

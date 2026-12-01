@@ -10,7 +10,6 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { ProjectFileParser, } from "../../src/parser/mod.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TableReport, } from "../../src/reports/table-report.ts";
 // Registra as fábricas de conteúdo de relatório (efeito colateral).
@@ -65,7 +64,6 @@ describe("14.23 digestTable (geometria da tabela intermediária)", () => {
 
 /** Roda o pipeline TS e devolve os digests por id (para smoke/determinismo). */
 function digestsFor(rel: string,): Map<string, ReturnType<typeof digestTable>> {
-  TjTime.setTimeZone("Europe/Berlin",);
   const mh = MessageHandlerInstance.instance;
   mh.messages.length = 0;
   mh.errors = 0;
@@ -108,7 +106,6 @@ describe("14.23 determinismo/regressão do pipeline de relatórios", () => {
 
 describe("14.23 smoke: Report.generate() retorna string (ADR 026/027)", () => {
   it("relatório html do mwe005 retorna uma string (sem escrever em disco)", () => {
-    TjTime.setTimeZone("Europe/Berlin",);
     const mh = MessageHandlerInstance.instance;
     mh.messages.length = 0;
     mh.errors = 0;

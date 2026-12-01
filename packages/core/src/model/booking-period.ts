@@ -20,7 +20,15 @@
  * `onstart` modifier (`.isTemporal() === false`), and the consumers treat the
  * legacy booking exactly as before (same date filter, full value).
  */
-import { TjTime, } from "../time/tj-time.ts";
+import { TjArgumentError, } from "./errors.ts";
+import {
+  instantToZonedDateTime,
+  type PlainDate,
+  plainDateToZonedDateTime,
+  temporal,
+  validateTimeZone,
+  zonedDateTimeToPlainDate,
+} from "../time/temporal.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
 
 /**
@@ -43,48 +51,67 @@ export interface BookingTail {
   intervals: TimeInterval[];
 }
 
-const DAY_SECONDS = 86400;
+function validatePlainDateBound(value: PlainDate | null, name: string,): void {
+  if (value !== null && !(value instanceof temporal.PlainDate)) {
+    throw new TjArgumentError(`Booking period ${name} must be a PlainDate`,);
+  }
+}
 
-/**
- * Calendar day index (UTC midnight) covering an instant.
- *
- * All day arithmetic uses these integer indices — the same basis as the
- * day-by-day iteration of `distribution.ts`.
- */
-function dayIdx(t: TjTime,): number {
-  return Math.floor(t.toSeconds() / DAY_SECONDS,);
+/** Inclusive number of calendar dates from `lo` through `hi`. */
+function inclusiveDayCount(lo: PlainDate, hi: PlainDate,): number {
+  if (temporal.PlainDate.compare(lo, hi,) > 0) return 0;
+  return lo.until(hi, { largestUnit: "day", },).days + 1;
 }
 
 /**
- * Legacy tail built from `on <date>`: a one-day interval with the `onstart`
- * modifier — `isTemporalTail` returns `false` and the consumers keep the old
- * path (same point, full value).
+ * Legacy tail built from `on <date>`: one local calendar-day interval with the
+ * `onstart` modifier. The interval keeps exact `Instant` endpoints, so DST days
+ * are not assumed to last 24 hours.
  *
  * @param date Date of the legacy `on` clause.
+ * @param timeZone Explicit IANA timezone used to resolve local midnights.
  */
-export function legacyTail(date: TjTime,): BookingTail {
+export function legacyTail(date: PlainDate, timeZone: string,): BookingTail {
+  if (!(date instanceof temporal.PlainDate)) {
+    throw new TjArgumentError("Legacy booking date must be a PlainDate",);
+  }
+  const zone = validateTimeZone(timeZone,);
+  const start = plainDateToZonedDateTime(date, zone,).toInstant();
+  const end = plainDateToZonedDateTime(
+    date.add({ days: 1, },),
+    zone,
+  ).toInstant();
   return {
     modifier: "onstart",
-    intervals: [new TimeInterval(date, date.sameTimeNextDay(),),],
+    intervals: [new TimeInterval(start, end,),],
   };
 }
 
 /**
- * Day range covered by an interval under the parser convention: end
- * **exclusive** (`[start, end)`). This way `d + 24h` (naked date) covers 1 day
- * and `A - B` (end at `B 00:00`) covers A through B−1 — the same reading the
- * export uses when it re-emits `end − 1s`.
+ * Calendar-date range covered by a half-open interval in the project timezone.
+ * The exclusive end is represented by the final nanosecond it excludes, which
+ * keeps an end at local midnight on the preceding calendar date.
  */
-function ivDayRange(interval: TimeInterval,): [number, number,] {
-  const lo = Math.floor(interval.start.toSeconds() / DAY_SECONDS,);
-  const hi = Math.floor((interval.end.toSeconds() - 1) / DAY_SECONDS,);
+function ivDayRange(
+  interval: TimeInterval,
+  timeZone: string,
+): [PlainDate, PlainDate,] {
+  const lo = zonedDateTimeToPlainDate(
+    instantToZonedDateTime(interval.start, timeZone,),
+  );
+  const hi = zonedDateTimeToPlainDate(
+    instantToZonedDateTime(
+      interval.end.subtract({ nanoseconds: 1, },),
+      timeZone,
+    ),
+  );
   return [lo, hi,];
 }
 
-/** Days covered by the interval (0 when empty). */
-function daysOf(interval: TimeInterval,): number {
-  const [lo, hi,] = ivDayRange(interval,);
-  return hi >= lo ? hi - lo + 1 : 0;
+/** Calendar days covered by the interval (0 when empty). */
+function daysOf(interval: TimeInterval, timeZone: string,): number {
+  const [lo, hi,] = ivDayRange(interval, timeZone,);
+  return inclusiveDayCount(lo, hi,);
 }
 
 /**
@@ -98,20 +125,27 @@ function daysOf(interval: TimeInterval,): number {
  * @param intervals Periods of the booking.
  * @param start Period start, or `null` for no lower bound.
  * @param end Period end, or `null` for no upper bound.
+ * @param timeZone Explicit IANA timezone used for calendar-date conversion.
  */
 export function overlapDays(
   intervals: TimeInterval[],
-  start: TjTime | null,
-  end: TjTime | null,
+  start: PlainDate | null,
+  end: PlainDate | null,
+  timeZone: string,
 ): number {
-  const pLo = start === null ? -Infinity : dayIdx(start,);
-  const pHi = end === null ? Infinity : dayIdx(end,);
+  validateTimeZone(timeZone,);
+  validatePlainDateBound(start, "start",);
+  validatePlainDateBound(end, "end",);
   let days = 0;
   for (const iv of intervals) {
-    const [lo, hi,] = ivDayRange(iv,);
-    const a = Math.max(lo, pLo,);
-    const b = Math.min(hi, pHi,);
-    if (a <= b) days += b - a + 1;
+    const [lo, hi,] = ivDayRange(iv, timeZone,);
+    const a = start !== null && temporal.PlainDate.compare(lo, start,) < 0
+      ? start
+      : lo;
+    const b = end !== null && temporal.PlainDate.compare(hi, end,) > 0
+      ? end
+      : hi;
+    days += inclusiveDayCount(a, b,);
   }
   return days;
 }
@@ -122,13 +156,15 @@ export function overlapDays(
  * @param tail Booking period.
  * @param start Period start, or `null` for no lower bound.
  * @param end Period end, or `null` for no upper bound.
+ * @param timeZone Explicit IANA timezone used for calendar-date conversion.
  */
 export function tailOverlaps(
   tail: BookingTail,
-  start: TjTime | null,
-  end: TjTime | null,
+  start: PlainDate | null,
+  end: PlainDate | null,
+  timeZone: string,
 ): boolean {
-  return overlapDays(tail.intervals, start, end,) > 0;
+  return overlapDays(tail.intervals, start, end, timeZone,) > 0;
 }
 
 /**
@@ -138,10 +174,12 @@ export function tailOverlaps(
  * Consumers use this to keep the old path untouched.
  *
  * @param tail Booking period.
+ * @param timeZone Explicit IANA timezone used for calendar-date conversion.
  */
-export function isTemporalTail(tail: BookingTail,): boolean {
+export function isTemporalTail(tail: BookingTail, timeZone: string,): boolean {
+  validateTimeZone(timeZone,);
   if (tail.modifier !== "onstart") return true;
-  return tail.intervals.some((iv,) => daysOf(iv,) > 1);
+  return tail.intervals.some((iv,) => daysOf(iv, timeZone,) > 1);
 }
 
 /**
@@ -156,34 +194,39 @@ export function isTemporalTail(tail: BookingTail,): boolean {
  * @param tail Booking period.
  * @param start Period start, or `null` for the full value.
  * @param end Period end, or `null` for the full value.
+ * @param timeZone Explicit IANA timezone used for calendar-date conversion.
  */
 export function valueInPeriod(
   value: number,
   tail: BookingTail,
-  start: TjTime | null,
-  end: TjTime | null,
+  start: PlainDate | null,
+  end: PlainDate | null,
+  timeZone: string,
 ): number {
+  validateTimeZone(timeZone,);
+  validatePlainDateBound(start, "start",);
+  validatePlainDateBound(end, "end",);
   if (start === null || end === null) return value;
-  const days = overlapDays(tail.intervals, start, end,);
+  const days = overlapDays(tail.intervals, start, end, timeZone,);
   if (days === 0) return 0;
-  const pLo = dayIdx(start,);
-  const pHi = dayIdx(end,);
   switch (tail.modifier) {
     case "onstart": {
       // Full value if the first covered day of any interval falls in the
       // period.
       const hit = tail.intervals.some((iv,) => {
-        const [lo,] = ivDayRange(iv,);
-        return lo >= pLo && lo <= pHi;
+        const [lo,] = ivDayRange(iv, timeZone,);
+        return temporal.PlainDate.compare(lo, start,) >= 0 &&
+          temporal.PlainDate.compare(lo, end,) <= 0;
       },);
       return hit ? value : 0;
     }
     case "onend": {
       // Full value if the last covered day of any interval falls in the
-      // period (exclusive end ⇒ the covered day is `end − 1s`).
+      // period (exclusive end ⇒ the covered day is the final nanosecond).
       const hit = tail.intervals.some((iv,) => {
-        const [, hi,] = ivDayRange(iv,);
-        return hi >= pLo && hi <= pHi;
+        const [, hi,] = ivDayRange(iv, timeZone,);
+        return temporal.PlainDate.compare(hi, start,) >= 0 &&
+          temporal.PlainDate.compare(hi, end,) <= 0;
       },);
       return hit ? value : 0;
     }
@@ -196,7 +239,10 @@ export function valueInPeriod(
     case "permonth":
       return value * days / 30;
     case "distributed": {
-      const total = tail.intervals.reduce((sum, iv,) => sum + daysOf(iv,), 0,);
+      const total = tail.intervals.reduce(
+        (sum, iv,) => sum + daysOf(iv, timeZone,),
+        0,
+      );
       return total <= 0 ? 0 : value * days / total;
     }
   }

@@ -1,7 +1,13 @@
 import type { Material, } from "./material.ts";
 import type { Task, } from "./task.ts";
 import type { ProjectLike, } from "./project-like.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  type PlainDate,
+  toInstant,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import type { MaterialAllocation, } from "./material-allocation.ts";
 import {
   isTemporalTail,
@@ -43,10 +49,10 @@ export class MaterialBooking {
    */
   readonly unitPrice?: number;
   /**
-   * Anchor of the booking: start of the first interval (the date in
-   * `on <date>`).
+   * Anchor of the booking: the calendar date in `on <date>` (the first
+   * interval start reduced to a project-timezone `PlainDate`).
    */
-  readonly date: TjTime;
+  readonly date: PlainDate;
   /** Period + modifier (wave D3): a legacy tail when only the date exists. */
   readonly tail: BookingTail;
   /**
@@ -82,7 +88,7 @@ export class MaterialBooking {
     material: Material,
     taskId: string | null,
     quantity: number,
-    date: TjTime,
+    date: ZonedDateTime | Instant,
     unitPrice?: number,
     task: Task | null = null,
     tail?: BookingTail,
@@ -96,8 +102,17 @@ export class MaterialBooking {
     this.material = material;
     this.taskId = taskId;
     this.quantity = quantity;
-    this.tail = tail ?? legacyTail(date,);
-    this.date = this.tail.intervals[0]!.start;
+    this.tail = tail ?? legacyTail(
+      instantToZonedDateTime(
+        toInstant(date,),
+        this.material.project.timezone,
+      ).toPlainDate(),
+      this.material.project.timezone,
+    );
+    this.date = instantToZonedDateTime(
+      this.tail.intervals[0]!.start,
+      this.material.project.timezone,
+    ).toPlainDate();
     this.unitPrice = unitPrice;
     this.task = task;
   }
@@ -107,7 +122,7 @@ export class MaterialBooking {
    * (wave D3).
    */
   isTemporal(): boolean {
-    return isTemporalTail(this.tail,);
+    return isTemporalTail(this.tail, this.material.project.timezone,);
   }
 
   /**
@@ -117,8 +132,18 @@ export class MaterialBooking {
    * @param start Period start, or `null` for no lower bound.
    * @param end Period end, or `null` for no upper bound.
    */
-  overlapsPeriod(start: TjTime | null, end: TjTime | null,): boolean {
-    return tailOverlaps(this.tail, start, end,);
+  overlapsPeriod(
+    start: ZonedDateTime | Instant | null,
+    end: ZonedDateTime | Instant | null,
+  ): boolean {
+    const timeZone = this.material.project.timezone;
+    const startDate = start === null
+      ? null
+      : instantToZonedDateTime(toInstant(start,), timeZone,).toPlainDate();
+    const endDate = end === null
+      ? null
+      : instantToZonedDateTime(toInstant(end,), timeZone,).toPlainDate();
+    return tailOverlaps(this.tail, startDate, endDate, timeZone,);
   }
 
   /**
@@ -128,8 +153,24 @@ export class MaterialBooking {
    * @param start Period start, or `null` for the full quantity.
    * @param end Period end, or `null` for the full quantity.
    */
-  quantityInPeriod(start: TjTime | null, end: TjTime | null,): number {
-    return valueInPeriod(this.quantity, this.tail, start, end,);
+  quantityInPeriod(
+    start: ZonedDateTime | Instant | null,
+    end: ZonedDateTime | Instant | null,
+  ): number {
+    const timeZone = this.material.project.timezone;
+    const startDate = start === null
+      ? null
+      : instantToZonedDateTime(toInstant(start,), timeZone,).toPlainDate();
+    const endDate = end === null
+      ? null
+      : instantToZonedDateTime(toInstant(end,), timeZone,).toPlainDate();
+    return valueInPeriod(
+      this.quantity,
+      this.tail,
+      startDate,
+      endDate,
+      timeZone,
+    );
   }
 
   /**
@@ -169,8 +210,8 @@ export class MaterialBooking {
    * @param allocation Allocation to fall back to, when the booking has no price.
    */
   costInPeriod(
-    start: TjTime | null,
-    end: TjTime | null,
+    start: ZonedDateTime | Instant | null,
+    end: ZonedDateTime | Instant | null,
     allocation?: MaterialAllocation | null,
   ): number {
     return this.quantityInPeriod(start, end,) * this.unitPriceFor(allocation,);

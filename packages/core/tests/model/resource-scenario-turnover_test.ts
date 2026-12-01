@@ -7,7 +7,10 @@ import { ResourceScenario, } from "../../src/model/resource-scenario.ts";
 import { Account, } from "../../src/model/account.ts";
 import { Task, } from "../../src/model/task.ts";
 import { ChargeSet, } from "../../src/finance/charge-set.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
+
+const ZD = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 describe("ResourceScenario", () => {
   let project: Project;
@@ -19,8 +22,8 @@ describe("ResourceScenario", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     // Granularidade diária para que os índices correspondam a datas previsíveis.
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     project.set("scheduleGranularity", 86400,);
     // 1 dia de trabalho = 24h para que os cálculos de custo sejam previsíveis
     // (365 dias * 100/h * 24h = 876000).
@@ -139,8 +142,8 @@ describe("ResourceScenario", () => {
 
   describe("turnover — com task", () => {
     it("delega para task.turnover quando task fornecido", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       task.setForScenario("chargeset", [chargeSet,], 0,);
@@ -152,8 +155,8 @@ describe("ResourceScenario", () => {
     });
 
     it("delega para task.turnover com resource", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);

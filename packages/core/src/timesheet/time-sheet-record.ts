@@ -16,7 +16,13 @@ import { Material, } from "../model/material.ts";
 import { MaterialBooking, } from "../model/material-booking.ts";
 import type { TaskScenario, } from "../model/task-scenario.ts";
 import type { JournalEntry, } from "../model/journal.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  temporal,
+  toInstant,
+  type ZonedDateTime,
+  zonedToStr,
+} from "../time/temporal.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import { Percent, } from "../time/percent.ts";
 import type { SourceFileInfo, } from "../source-file-info.ts";
 import { MessageHandlerInstance, } from "../message-handler.ts";
@@ -44,8 +50,12 @@ export class TimeSheetRecord {
   name: string | null = null;
   /** Source location of the record in the project file, when known. */
   sourceFileInfo: SourceFileInfo | null = null;
-  /** Expected end of the task (only for duration tasks). */
-  expectedEnd: TjTime | null = null;
+  /**
+   * Expected end of the task (only for duration tasks). Canonical
+   * `ZonedDateTime` since 25.7.4 (the `.tji` `end` rule no longer stores a
+   * legacy `LegacyTime`); {@link expectedEndZoned} normalizes the project timezone.
+   */
+  expectedEnd: ZonedDateTime | null = null;
   /**
    * Unit price reported for the material in the sheet (extension 18.17.9).
    * `null` ⇒ the booking falls back to the allocation/material price (14C.11.6
@@ -267,7 +277,9 @@ export class TimeSheetRecord {
       // real `expectedEnd` is used, which is the intended value.
       const status = this.remaining !== null
         ? `Remaining: ${this.timeSheet.slotsToDays(this.remaining,)}d`
-        : `End: ${this.expectedEnd?.toString() ?? ""}`;
+        : `End: ${
+          this.expectedEndZoned ? zonedToStr(this.expectedEndZoned,) : ""
+        }`;
       this.warning(
         "ts_res_new_task",
         `${resource.name} is requesting a new task:\n` +
@@ -297,7 +309,10 @@ export class TimeSheetRecord {
 
     if (this.effort(scenarioIdx,) > 0) {
       const remainingEndIdx = project.dateToIdx(
-        task.getForScenario("end", scenarioIdx,) as TjTime,
+        queryDateFromLegacy(
+          task.getForScenario("end", scenarioIdx,),
+          project.timezone,
+        )!,
       );
       const remainingWork = (task.scenarioData(scenarioIdx,) as TaskScenario)
         .effWorkInPeriod(
@@ -318,18 +333,27 @@ export class TimeSheetRecord {
         );
       }
     } else {
-      const plannedEnd = task.getForScenario("end", scenarioIdx,) as
-        | TjTime
-        | null;
-      if (!sameTime(this.expectedEnd, plannedEnd,)) {
-        const direction = this.expectedEnd !== null && plannedEnd !== null &&
-            this.expectedEnd.compareTo(plannedEnd,) < 0
+      const plannedEnd = queryDateFromLegacy(
+        task.getForScenario("end", scenarioIdx,),
+        project.timezone,
+      );
+      const expectedEnd = this.expectedEndZoned;
+      if (!sameTime(expectedEnd, plannedEnd,)) {
+        const direction = expectedEnd !== null && plannedEnd !== null &&
+            temporal.Instant.compare(
+                toInstant(expectedEnd,),
+                toInstant(plannedEnd,),
+              ) < 0
           ? "earlier"
           : "later";
         this.warning(
           "ts_res_end_delta",
-          `${resource.name} requests ${direction} end (${this.expectedEnd}) ` +
-            `for task ${task.fullId}. Planned end is ${plannedEnd}.`,
+          `${resource.name} requests ${direction} end (${
+            expectedEnd ? zonedToStr(expectedEnd,) : "null"
+          }) ` +
+            `for task ${task.fullId}. Planned end is ${
+              plannedEnd ? zonedToStr(plannedEnd,) : "null"
+            }.`,
         );
       }
     }
@@ -454,33 +478,52 @@ export class TimeSheetRecord {
     const resource = this.timeSheet.resource;
     const project = resource.project as unknown as ProjectTiming;
     const scenarioIdx = this.timeSheet.scenarioIdx;
-    const startIdx = project.dateToIdx(project.get("now",) as TjTime,);
+    const startIdx = project.dateToIdx(project.now,);
     const endIdx = project.dateToIdx(
-      this.task.getForScenario("end", scenarioIdx,) as TjTime,
+      queryDateFromLegacy(
+        this.task.getForScenario("end", scenarioIdx,),
+        project.timezone,
+      )!,
     );
     return (this.task.scenarioData(scenarioIdx,) as TaskScenario)
       .effWorkInPeriod(startIdx, endIdx, resource,);
   }
 
+  /** Project IANA timezone (the sheet's resource owns the Project). */
+  private get projectTimezone(): string {
+    return (this.timeSheet.resource.project as unknown as ProjectTiming)
+      .timezone;
+  }
+
+  /**
+   * Canonical view of {@link expectedEnd}. Normalizes the stored value to a
+   * `ZonedDateTime` in the project timezone (or `null`).
+   */
+  private get expectedEndZoned(): ZonedDateTime | null {
+    return queryDateFromLegacy(this.expectedEnd, this.projectTimezone,);
+  }
+
   /**
    * Reported expected end.
    *
-   * @returns The end date reported in the sheet.
+   * @returns The end date reported in the sheet (canonical).
    */
-  actualEnd(): TjTime | null {
-    return this.expectedEnd;
+  actualEnd(): ZonedDateTime | null {
+    return this.expectedEndZoned;
   }
 
   /**
    * Planned end of the task.
    *
-   * @returns The scheduled end, or `null` when the target is not a task.
+   * @returns The scheduled end (canonical), or `null` when the target is not a
+   * task.
    */
-  planEnd(): TjTime | null {
+  planEnd(): ZonedDateTime | null {
     if (!(this.task instanceof Task)) return null;
-    return this.task.getForScenario("end", this.timeSheet.scenarioIdx,) as
-      | TjTime
-      | null;
+    return queryDateFromLegacy(
+      this.task.getForScenario("end", this.timeSheet.scenarioIdx,),
+      this.projectTimezone,
+    );
   }
 
   /**
@@ -531,13 +574,13 @@ export class TimeSheetRecord {
 
 /**
  * Date equality tolerant to `null` (the Ruby version compares objects with
- * `!=`).
+ * `!=`). Canonical `ZonedDateTime` values compared by instant.
  *
  * @param a Left date.
  * @param b Right date.
  * @returns `true` when both are `null` or both hold the same instant.
  */
-function sameTime(a: TjTime | null, b: TjTime | null,): boolean {
+function sameTime(a: ZonedDateTime | null, b: ZonedDateTime | null,): boolean {
   if (a === null || b === null) return a === b;
-  return a.compareTo(b,) === 0;
+  return temporal.Instant.compare(toInstant(a,), toInstant(b,),) === 0;
 }

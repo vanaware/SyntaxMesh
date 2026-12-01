@@ -15,6 +15,7 @@ import { Resource, } from "../../src/model/resource.ts";
 import { Leave, } from "../../src/model/leave.ts";
 import { Booking, } from "../../src/scheduling/booking.ts";
 import { Limits, } from "../../src/scheduling/limits.ts";
+import { type PlainDate, temporal, } from "../../src/time/temporal.ts";
 import { parseProject, PROJECT_HEADER, } from "./parse-helper.ts";
 
 /** Pega o Project resultante (lança se o parse não produziu um). */
@@ -118,6 +119,19 @@ describe("rule_resourceScenarioAttributes (10.12.1.2)", () => {
     assert(lim instanceof Limits, "limits instalado",);
   });
 
+  it("period de limits converte os bounds Instant para slots", () => {
+    const p = project(
+      parseProject(
+        PROJECT_HEADER +
+          'resource r "R" {\nlimits {\n' +
+          "dailymax 8h {\nperiod 2026-02-01 - 2026-02-03\n}\n}\n}\n",
+      ),
+    );
+    const limits = p.resource("r",)!.getForScenario("limits", 0,) as Limits;
+    assertEquals(limits.limits[0]!.interval.start, 31 * 24,);
+    assertEquals(limits.limits[0]!.interval.end, 33 * 24,);
+  });
+
   it("leaveallowances guarda provisionamento anual", () => {
     const p = project(
       parseProject(
@@ -126,10 +140,12 @@ describe("rule_resourceScenarioAttributes (10.12.1.2)", () => {
       ),
     );
     const la = p.resource("r",)!.getForScenario("leaveallowances", 0,) as Array<
-      { type: string; slots: number }
+      { type: string; date: PlainDate; slots: number }
     >;
     assertEquals(la.length, 1,);
     assertEquals(la[0]!.type, "annual",);
+    assert(la[0]!.date instanceof temporal.PlainDate,);
+    assertEquals(la[0]!.date.toString(), "2026-01-01",);
   });
 });
 

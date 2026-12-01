@@ -7,7 +7,7 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/TableColumnDefinition.rb
  */
-import type { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 import type { LogicalExpression, } from "../logical/logical-expression.ts";
 import type { Query, } from "../query/query.ts";
 
@@ -68,10 +68,11 @@ export class TableColumnDefinition {
   readonly id: string;
   /** Header title, or `undefined` to fall back to the default title. */
   title: string | undefined;
-  /** First date of the column window (for the time columns). */
-  start: TjTime | null = null;
+  /** First date of the column window (for the time columns). Canonical
+   * `ZonedDateTime` since phase 25.7.4; reports normalize at the query boundary. */
+  start: ZonedDateTime | null = null;
   /** Last date of the column window (for the time columns). */
-  end: TjTime | null = null;
+  end: ZonedDateTime | null = null;
   /** Patterns producing the text of the cell. */
   readonly cellText = new CellSettingPatternList();
   /** Value kind computed by the column (`load`, `effort`, `cost`, …). */

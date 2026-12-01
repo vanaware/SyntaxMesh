@@ -85,9 +85,12 @@ describe("configureFromSection", () => {
     assertEquals(target.a, 1,);
   });
 
-  it("converte Date para string YYYY-MM-DD (local)", () => {
+  it("converte Date (UTC do @std/yaml) para string YYYY-MM-DD", () => {
     const target = { when: "", };
-    const d = new Date(2026, 4, 18,); // 18 mai 2026, timezone local
+    // `@std/yaml` devolve `2026-05-18` como `Date` fixado na meia-noite UTC;
+    // o teste replica essa forma (não a hora local) para ficar independente
+    // do timezone da máquina.
+    const d = new Date(Date.UTC(2026, 4, 18,),);
     assertEquals(
       configureFromSection(target, { _global: { when: d, }, }, "global",),
       true,

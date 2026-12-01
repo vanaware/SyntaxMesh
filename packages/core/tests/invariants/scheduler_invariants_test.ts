@@ -24,25 +24,26 @@ import { describe, it, } from "@std/testing/bdd";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import {
   allTasks,
   checkInvariants,
+  compareInstants,
+  instantOf,
   isoDate,
-  msOf,
   richModel,
+  schedulerInputDate,
 } from "../helpers/scheduler-invariants.ts";
+import type { TaskScenario, } from "../../src/model/task-scenario.ts";
 
 describe("H.1 — invariantes do scheduler", () => {
-  const prevTz = Deno.env.get("TZ",);
-  Deno.env.set("TZ", "UTC",);
-  TjTime.setTimeZone("UTC",);
-
   beforeEach_resetMessages();
 
   it("todos os 7 invariantes valem no modelo rico agendado", () => {
     const project = richModel();
+    assertEquals(project.timezone, "UTC",);
+    assertEquals(project.now.toString(), "2026-01-01T00:00:00Z",);
     assert(project.schedule(), "schedule() deve retornar true",);
     const violations = checkInvariants(project,);
     assertEquals(
@@ -60,14 +61,21 @@ describe("H.1 — invariantes do scheduler", () => {
     const dev = new Resource(project, "dev", "Dev", null,);
     const t = new Task(project, "m", "Milestone", null,);
     t.setForScenario("milestone", true, 0,);
-    t.setForScenario("start", TjTime.fromString("2026-02-01",), 0,);
+    t.setForScenario(
+      "start",
+      schedulerInputDate(
+        temporal.ZonedDateTime.from("2026-02-01T00:00:00Z[UTC]",),
+      ),
+      0,
+    );
     // Sem effort/allocate/booking — é milestone puro.
     project.schedule();
     const violations = checkInvariants(project,);
     assertEquals(violations, [], `${violations.join(" | ",)}`,);
     // Confirma que a task é realmente milestone.
-    assertEquals(isoDate(t.getForScenario("start", 0,),), "2026-02-01",);
-    assertEquals(isoDate(t.getForScenario("end", 0,),), "2026-02-01",);
+    const scenario = t.scenarioData(0,) as TaskScenario;
+    assertEquals(isoDate(scenario.start,), "2026-02-01",);
+    assertEquals(isoDate(scenario.end,), "2026-02-01",);
     void dev;
   });
 
@@ -76,10 +84,10 @@ describe("H.1 — invariantes do scheduler", () => {
     project.schedule();
     const t1 = allTasks(project,).find((x,) => x.fullId === "phase1.t1")!;
     const t2 = allTasks(project,).find((x,) => x.fullId === "phase1.t2")!;
-    const endT1 = t1.getForScenario("end", 0,) as TjTime;
-    const startT2 = t2.getForScenario("start", 0,) as TjTime;
+    const endT1 = (t1.scenarioData(0,) as TaskScenario).end!;
+    const startT2 = (t2.scenarioData(0,) as TaskScenario).start!;
     assert(
-      startT2.toSeconds() >= endT1.toSeconds(),
+      compareInstants(startT2.toInstant(), endT1.toInstant(),) >= 0,
       `t2.start (${startT2.toString()}) deve ser >= t1.end ${endT1.toString()}`,
     );
   });
@@ -88,23 +96,18 @@ describe("H.1 — invariantes do scheduler", () => {
     const project = richModel();
     project.schedule();
     for (const t of allTasks(project,)) {
-      const s = msOf(t.getForScenario("start", 0,),);
-      const e = msOf(t.getForScenario("end", 0,),);
+      const scenario = t.scenarioData(0,) as TaskScenario;
+      const s = instantOf(scenario.start,);
+      const e = instantOf(scenario.end,);
       if (s === null || e === null) continue;
       assert(
-        s <= e,
-        `${t.fullId}: start ${
-          isoDate(
-            t.getForScenario("start", 0,),
-          )
-        } > end ${isoDate(t.getForScenario("end", 0,),)}`,
+        compareInstants(s, e,) <= 0,
+        `${t.fullId}: start ${isoDate(scenario.start,)} > end ${
+          isoDate(scenario.end,)
+        }`,
       );
     }
   });
-
-  // Restaura TZ para não contaminar outros arquivos.
-  if (prevTz === undefined) Deno.env.delete("TZ",);
-  else Deno.env.set("TZ", prevTz,);
 });
 
 /** Zera MessageHandler antes do suite (helper inline para não importar hooks). */

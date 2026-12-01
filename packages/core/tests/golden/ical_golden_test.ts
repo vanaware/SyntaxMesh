@@ -5,8 +5,8 @@
  * cada documento com o port de `src/ical/` (17.5/17.6), comparando a saída
  * completa (envelope + componentes já dobrados) byte-a-byte, com TRÊS
  * normalizações documentadas:
- *   1. **DTSTAMP** — é a hora da serialização (`TjTime.new.utc` no Ruby,
- *      `TjTime.now()` no port), não determinística na natureza. O oracle a
+ *   1. **DTSTAMP** — é a hora da serialização (`Time.new.utc` no Ruby, o
+ *      relógio injetável do port), não determinística na natureza. O oracle a
  *      congela (`ICAL_FROZEN_NOW`, para o golden ser byte-idempotente) e o
  *      valor é substituído por `DTSTAMP:@@NOW@@` nos dois lados. A linha tem
  *      26 bytes (< 75), nunca é dobrada, então a substituição é segura.
@@ -19,7 +19,7 @@
  *      cada bump, em vez de exigir regeneração a troco de nada.
  *
  * Determinismo replicado dos dois lados: fuso fixo por caso (`spec.tz`,
- * mesmo padrão dos goldens de reports — `TjTime.setTimeZone` antes de montar
+ * mesmo padrão dos goldens de reports — o fuso é definido antes de montar
  * as datas e restaurado depois), `creationDate`/`lastModified` fixos em
  * 2026-01-01 e AppConfig (packageName/softwareName/version) igualado aos
  * defaults do port — PRODID e UID saem byte-idênticos.
@@ -30,7 +30,11 @@
  */
 import { describe, it, } from "@std/testing/bdd";
 import { assertEquals, } from "@std/assert";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  plainDateToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { Event, } from "../../src/ical/event.ts";
 import { ICalendar, } from "../../src/ical/i-calendar.ts";
 import { Journal, } from "../../src/ical/journal.ts";
@@ -43,8 +47,8 @@ interface GoldenCase {
   expected: string;
 }
 
-/** Datas do builder: criadas DENTRO do fuso do caso (ver `runCase`). */
-type Dates = { D0: TjTime; D1: TjTime };
+/** Datas do builder: `ZonedDateTime` no fuso explícito do caso (ver `runCase`). */
+type Dates = { D0: ZonedDateTime; D1: ZonedDateTime };
 
 /**
  * Espelho do `new_ical(tag)` do Ruby: datas fixas, um único ical. As datas
@@ -175,23 +179,24 @@ describe("ical golden (17.16)", () => {
 
   for (const c of cases) {
     it(c.id, () => {
-      // Fuso do caso ativo DURANTE o parse das datas e a serialização;
-      // restaurado no fim (mesma tática dos goldens de reports, mas com
-      // try/finally para não vazar estado entre arquivos de teste).
-      const prev = TjTime.setTimeZone(c.spec.tz as string,);
-      try {
-        // Mesmas datas fixas do oracle ('2026-01-01' / '2026-01-08').
-        const dates: Dates = {
-          D0: TjTime.fromString("2026-01-01",),
-          D1: TjTime.fromString("2026-01-08",),
-        };
-        assertEquals(
-          normalize(builders[c.id]!(dates,),),
-          normalize(c.expected,),
-        );
-      } finally {
-        TjTime.setTimeZone(prev ?? "UTC",);
-      }
+      // Fuso explícito do caso (mesma semântica do oracle): as datas são
+      // `ZonedDateTime` no `spec.tz`, construídas sem estado global (Phase 25).
+      const tz = c.spec.tz as string;
+      // Mesmas datas fixas do oracle ('2026-01-01' / '2026-01-08').
+      const dates: Dates = {
+        D0: plainDateToZonedDateTime(
+          temporal.PlainDate.from("2026-01-01",),
+          tz,
+        ),
+        D1: plainDateToZonedDateTime(
+          temporal.PlainDate.from("2026-01-08",),
+          tz,
+        ),
+      };
+      assertEquals(
+        normalize(builders[c.id]!(dates,),),
+        normalize(c.expected,),
+      );
     },);
   }
 });

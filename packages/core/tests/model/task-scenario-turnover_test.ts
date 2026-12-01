@@ -9,7 +9,10 @@ import { ResourceScenario, } from "../../src/model/resource-scenario.ts";
 import { Account, } from "../../src/model/account.ts";
 import { Charge, ChargeMode, } from "../../src/finance/charge.ts";
 import { ChargeSet, } from "../../src/finance/charge-set.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, type ZonedDateTime, } from "../../src/time/temporal.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
+
+const ZD = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
 
 /**
  * Injeta um Charge no atributo `charge` da task.
@@ -56,10 +59,10 @@ function bookResource(
   scIdx: number,
   project: Project,
 ): void {
-  const start = task.getForScenario("start", scIdx,) as TjTime;
-  const end = task.getForScenario("end", scIdx,) as TjTime;
-  const startIdx = project.dateToIdx(start,);
-  const endIdx = project.dateToIdx(end,);
+  const start = task.getForScenario("start", scIdx,) as ZonedDateTime;
+  const end = task.getForScenario("end", scIdx,) as ZonedDateTime;
+  const startIdx = project.dateToIdx(start.toInstant(),);
+  const endIdx = project.dateToIdx(end.toInstant(),);
   for (let i = startIdx; i < endIdx; i++) {
     resourceScenario.book(i, task,);
   }
@@ -76,8 +79,8 @@ describe("TaskScenario", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     // Granularidade diária para que os índices correspondam a datas previsíveis.
-    project.set("start", TjTime.fromString("2026-01-01",),);
-    project.set("end", TjTime.fromString("2026-12-31",),);
+    project.set("start", ZD("2026-01-01",),);
+    project.set("end", ZD("2026-12-31",),);
     project.set("scheduleGranularity", 86400,);
     // 1 dia de trabalho = 24h para que os cálculos de custo sejam previsíveis
     // (2 dias * 24h * 100/h = 4800).
@@ -91,25 +94,25 @@ describe("TaskScenario", () => {
 
   describe("turnover — sem custos", () => {
     it("retorna 0.0 para tarefa sem chargeset", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-02", "UTC",), 0,);
       assertEquals(taskScenario.turnover(0, 365, account,), 0.0,);
     });
 
     it("retorna 0.0 para tarefa container sem chargeset", () => {
       const child = new Task(project, "t2", "Child", task,);
-      child.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      child.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-02",), 0,);
+      child.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      child.setForScenario("end", parseTjDate("2026-01-02", "UTC",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-02", "UTC",), 0,);
       assertEquals(taskScenario.turnover(0, 365, account,), 0.0,);
     });
   });
 
   describe("turnover — perDiem charge", () => {
     it("soma charge perDiem dentro do intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "perDiem", 0,);
@@ -119,8 +122,8 @@ describe("TaskScenario", () => {
     });
 
     it("exclui charge perDiem fora do intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "perDiem", 0,);
@@ -130,8 +133,8 @@ describe("TaskScenario", () => {
     });
 
     it("soma múltiplas charges perDiem", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "perDiem", 0,);
@@ -144,8 +147,8 @@ describe("TaskScenario", () => {
 
   describe("turnover — onStart charge", () => {
     it("soma charge onStart quando o start está no intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "onStart", 0,);
@@ -154,8 +157,8 @@ describe("TaskScenario", () => {
     });
 
     it("exclui charge onStart quando o start está fora do intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "onStart", 0,);
@@ -167,8 +170,8 @@ describe("TaskScenario", () => {
 
   describe("turnover — onEnd charge", () => {
     it("soma charge onEnd quando o end está no intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "onEnd", 0,);
@@ -177,8 +180,8 @@ describe("TaskScenario", () => {
     });
 
     it("exclui charge onEnd quando o end está fora do intervalo", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
       injectCharge(task, 100, "onEnd", 0,);
@@ -190,8 +193,8 @@ describe("TaskScenario", () => {
 
   describe("turnover — resource cost", () => {
     it("soma custo do recurso alocado (rate * tempo)", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
@@ -202,8 +205,8 @@ describe("TaskScenario", () => {
     });
 
     it("soma custo do recurso + charge perDiem", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 1.0,);
@@ -217,8 +220,8 @@ describe("TaskScenario", () => {
 
   describe("turnover — chargeset share", () => {
     it("pesa o custo pelo share da conta", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 0.5,);
@@ -229,8 +232,8 @@ describe("TaskScenario", () => {
     });
 
     it("exclui conta com share 0", () => {
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(account, 0.0,);
@@ -246,8 +249,8 @@ describe("TaskScenario", () => {
         "Child Account",
         account,
       );
-      task.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      task.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      task.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      task.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       resource.setForScenario("rate", 100, 0,);
       const chargeSet = new ChargeSet();
       chargeSet.addAccount(childAccount, 1.0,);
@@ -261,8 +264,8 @@ describe("TaskScenario", () => {
   describe("turnover — container recursivo", () => {
     it("soma turnover dos filhos container", () => {
       const child = new Task(project, "t2", "Child", task,);
-      child.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      child.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      child.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      child.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const childScenario = child.scenarioData(0,);
       const childChargeSet = new ChargeSet();
       childChargeSet.addAccount(account, 1.0,);
@@ -274,12 +277,12 @@ describe("TaskScenario", () => {
 
     it("recursão 3 níveis soma tudo", () => {
       const child = new Task(project, "t2", "Child", task,);
-      child.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      child.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      child.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      child.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const childScenario = child.scenarioData(0,);
       const grandchild = new Task(project, "t3", "Grandchild", child,);
-      grandchild.setForScenario("start", TjTime.fromString("2026-01-01",), 0,);
-      grandchild.setForScenario("end", TjTime.fromString("2026-01-03",), 0,);
+      grandchild.setForScenario("start", parseTjDate("2026-01-01", "UTC",), 0,);
+      grandchild.setForScenario("end", parseTjDate("2026-01-03", "UTC",), 0,);
       const grandchildScenario = grandchild.scenarioData(0,);
       const childChargeSet = new ChargeSet();
       childChargeSet.addAccount(account, 1.0,);

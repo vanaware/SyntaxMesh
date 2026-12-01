@@ -10,10 +10,11 @@
  * Fidelities checked against Ruby:
  *   - `@uid = "#{AppConfig.packageName}-#{uid}"` — the prefix comes from the
  *     package.
- *   - `@creationDate = @lastModified = TjTime.new.utc` — **a single** instance
+ *   - `@creationDate = @lastModified = LegacyTime.new.utc` — **a single** instant
  *     shared by both fields (not two `now()` calls). Ruby's `.utc` is redundant
- *     here (`dateTime` already formats in UTC) and is not replicated — see the
- *     note in `component.ts` about the port's `TjTime.utc()`.
+ *     here (`dateTime` already formats in UTC) and is not replicated — the port
+ *     stores one canonical `ZonedDateTime` "now" and formats it in UTC, so the
+ *     stored zone never affects the output (Phase 25).
  *   - `dateTime` formats in UTC with `%Y%m%dT%H%M%SZ`.
  *   - `foldLines` counts **octets** (UTF-8 bytes), not characters, and keeps
  *     the original behaviour of restarting the count at 0 on a fold without
@@ -32,7 +33,13 @@
  */
 
 import { AppConfig, } from "../app-config.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  temporal,
+  toInstant,
+  type ZonedDateTime,
+} from "../time/temporal.ts";
 import { eachUtf8Char, } from "../utils/utf8.ts";
 import type { Event, } from "./event.ts";
 import type { Journal, } from "./journal.ts";
@@ -99,9 +106,9 @@ export class ICalendar {
   /** `attr_reader :uid` — already carrying the package prefix. */
   readonly uid: string;
   /** `attr_accessor :creationDate` */
-  creationDate: TjTime;
+  creationDate: ZonedDateTime;
   /** `attr_accessor :lastModified` */
-  lastModified: TjTime;
+  lastModified: ZonedDateTime;
 
   private todos: Todo[] = [];
   private events: Event[] = [];
@@ -114,8 +121,9 @@ export class ICalendar {
    */
   constructor(uid: string,) {
     this.uid = `${AppConfig.packageName}-${uid}`;
-    // Ruby: @creationDate = @lastModified = TjTime.new.utc — the SAME instance.
-    this.creationDate = this.lastModified = TjTime.now();
+    // Ruby: @creationDate = @lastModified = LegacyTime.new.utc — the SAME instance.
+    const now = instantToZonedDateTime(temporal.Now.instant(), "UTC",);
+    this.creationDate = this.lastModified = now;
   }
 
   /** Ruby `addTodo(todo)` — internal use: whoever creates the `Todo` registers it. */
@@ -134,8 +142,11 @@ export class ICalendar {
   }
 
   /** Ruby `dateTime(date)` — UTC timestamp in the RFC 5545 basic format. */
-  dateTime(date: TjTime,): string {
-    return date.to_s("%Y%m%dT%H%M%SZ", "UTC",);
+  dateTime(date: ZonedDateTime,): string {
+    return formatTemporal(
+      instantToZonedDateTime(toInstant(date,), "UTC",),
+      "%Y%m%dT%H%M%SZ",
+    );
   }
 
   /** Serializes the whole document, with line folding and CRLF. */

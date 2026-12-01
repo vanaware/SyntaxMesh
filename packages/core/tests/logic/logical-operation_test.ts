@@ -10,12 +10,15 @@ import { describe, it, } from "@std/testing/bdd";
 import { assert, assertEquals, assertThrows, } from "@std/assert";
 import { LogicalOperation, } from "../../src/logic/logical-operation.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { Project, } from "../../src/model/project.ts";
+import { Query, } from "../../src/query/query.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { TjError, } from "../../src/model/errors.ts";
 
 /** Avalia uma operação isolada dentro de uma `LogicalExpression` mínima. */
-function evalOp(op: LogicalOperation,): unknown {
+function evalOp(op: LogicalOperation, project?: Project,): unknown {
   const expr = new LogicalExpression(op,);
+  expr.query = project ? new Query({ project, },) : null;
   return op.eval(expr,);
 }
 
@@ -76,6 +79,10 @@ describe("LogicalOperation", () => {
     it("~ de string vazia é true", () => {
       assertEquals(evalOp(new LogicalOperation("", "~",),), true,);
     });
+    it("~ de ZonedDateTime é false", () => {
+      const value = temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",);
+      assertEquals(evalOp(new LogicalOperation(value, "~",),), false,);
+    });
   });
 
   describe("eval: comparações binárias (11.1.2.4)", () => {
@@ -101,6 +108,15 @@ describe("LogicalOperation", () => {
     it("!= numérica", () => {
       assertEquals(evalOp(new LogicalOperation(5, "!=", 6,),), true,);
       assertEquals(evalOp(new LogicalOperation(5, "!=", 5,),), false,);
+    });
+    it("compara ZonedDateTime pelo instante absoluto", () => {
+      const ny = temporal.ZonedDateTime.from(
+        "2026-06-01T09:00:00-04:00[America/New_York]",
+      );
+      const utc = temporal.ZonedDateTime.from("2026-06-01T13:00:00Z[UTC]",);
+      assertEquals(evalOp(new LogicalOperation(ny, "=", utc,),), true,);
+      assertEquals(evalOp(new LogicalOperation(ny, "<", utc,),), false,);
+      assertEquals(evalOp(new LogicalOperation(ny, ">", utc,),), false,);
     });
   });
 
@@ -150,10 +166,10 @@ describe("LogicalOperation", () => {
       // operand1 string, operand2 número 5 → coerceString(5)="5"
       assertEquals(evalOp(new LogicalOperation("5", "=", 5,),), true,);
     });
-    it("coerceString aceita TjTime via to_s", () => {
-      const t = TjTime.fromString("2026-01-01",);
+    it("coerceString aceita ZonedDateTime via representação canônica", () => {
+      const t = temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",);
       const op = new LogicalOperation("x", "=", t,);
-      // operand1 string → coerção string do TjTime (não deve lançar)
+      // operand1 string → coerção string do ZonedDateTime (não deve lançar)
       assertEquals(evalOp(op,), false,);
     });
     it("operand1 booleano em binária é erro", () => {
@@ -162,18 +178,44 @@ describe("LogicalOperation", () => {
         TjError,
       );
     });
-    it("coerceNumber de TjTime é erro", () => {
-      const t = TjTime.fromString("2026-01-01",);
+    it("coerceNumber de ZonedDateTime é erro", () => {
+      const t = temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",);
       assertThrows(
         () => evalOp(new LogicalOperation(1, "=", t,),),
         TjError,
       );
     });
-    it("coerceTime compara TjTime com string-parseável", () => {
-      const t = TjTime.fromString("2026-06-01",);
+    it("coerceTime converte string no timezone do projeto", () => {
+      const project = new Project("logic", "Logic", "1.0", false, {
+        timezone: "America/New_York",
+      },);
+      const beforeLocalMidnight = temporal.ZonedDateTime.from(
+        "2025-12-31T23:00:00-05:00[America/New_York]",
+      );
       assertEquals(
-        evalOp(new LogicalOperation(t, ">", "2026-01-01",),),
+        evalOp(
+          new LogicalOperation(beforeLocalMidnight, ">", "2026-01-01",),
+          project,
+        ),
+        false,
+      );
+      assertEquals(
+        evalOp(
+          new LogicalOperation(beforeLocalMidnight, "<", "2026-01-01",),
+          project,
+        ),
         true,
+      );
+    });
+    it("rejeita um operando temporal não canônico", () => {
+      const canonical = temporal.ZonedDateTime.from(
+        "2026-01-01T00:00:00Z[UTC]",
+      );
+      const legacy = new Date(canonical.toInstant().epochMilliseconds,);
+
+      assertThrows(
+        () => evalOp(new LogicalOperation(legacy, "=", canonical,),),
+        TjError,
       );
     });
   });

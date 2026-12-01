@@ -18,10 +18,10 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
 import { Material, } from "../../src/model/material.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TraceReport, } from "../../src/reports/trace-report.ts";
 import { TableColumnDefinition, } from "../../src/reports/table-column-definition.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("tracereport com materiais (14C.1.14)", () => {
   let project: Project;
@@ -31,8 +31,8 @@ describe("tracereport com materiais (14C.1.14)", () => {
     project = createTestProject(1,);
     report = new Report(project, "trace1", "trace1", null,);
     report.typeSpec = ReportType.TraceReport;
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     report.set("sortTasks", [],);
     report.set("sortResources", [],);

@@ -4,9 +4,17 @@ import { PropertyTreeNode, } from "./property-tree-node.ts";
 import { ReportScenario, } from "./report-scenario.ts";
 import { ReportType, } from "./report-type.ts";
 import { MessageHandlerInstance, } from "../message-handler.ts";
-import { contentFactories, type ReportContent, } from "./report-content.ts";
-import { NotYetImplementedError, } from "./errors.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  contentFactories,
+  type ReportContent,
+  type ReportFormatContext,
+} from "./report-content.ts";
+import { NotYetImplementedError, TjArgumentError, } from "./errors.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  validateTimeZone,
+} from "../time/temporal.ts";
 import { HTMLDocument, } from "../html/html-document.ts";
 import type { SourceFileInfo, } from "../source-file-info.ts";
 import type { EntryFormat, } from "./journal.ts";
@@ -163,8 +171,9 @@ export class Report extends PropertyTreeNode {
   }
 
   /**
-   * Entry point of generation (phase 14.11): pins the report time zone,
-   * produces the intermediate format and dispatches every requested format.
+   * Entry point of generation (phase 14.11): creates an explicit report time
+   * zone context, produces the intermediate format and dispatches every
+   * requested format.
    *
    * In the browser (ADR 027) nothing is written to disk: `generate` produces the
    * content and records the logical file name in `outputFileName`.
@@ -176,11 +185,10 @@ export class Report extends PropertyTreeNode {
    * @see docs/taskjuggler/lib/taskjuggler/reports/Report.rb:generate
    */
   generate(requestedFormats?: string[],): number {
-    const tz = this.get("timezone",) as string | null;
-    const oldTimeZone = tz ? TjTime.setTimeZone(tz,) : null;
+    const context = this.formatContext();
 
     this.outputs.clear();
-    this.generateIntermediateFormat();
+    this.generateIntermediateFormat(context,);
 
     // Either the requested formats or the ones from the report definition.
     for (
@@ -201,34 +209,34 @@ export class Report extends PropertyTreeNode {
 
       switch (format) {
         case "iCal":
-          this.generateICal();
+          this.generateICal(context,);
           break;
         case "html":
-          this.generateHTML();
+          this.generateHTML(context,);
           this.copyAuxiliaryFiles();
           break;
         case "csv":
-          this.generateCSV();
+          this.generateCSV(context,);
           break;
         // SyntaxMesh extension (14C.0.1): first-class JSON.
         case "json":
-          this.generateJSON();
+          this.generateJSON(context,);
           break;
         // SyntaxMesh extension (addendum §10 / 14C.8): Markdown output (`.md`).
         case "markdown":
-          this.generateMarkdown();
+          this.generateMarkdown(context,);
           break;
         case "ctags":
-          this.generateCTags();
+          this.generateCTags(context,);
           break;
         case "niku":
-          this.generateNiku();
+          this.generateNiku(context,);
           break;
         case "tjp":
-          this.generateTJP();
+          this.generateTJP(context,);
           break;
         case "mspxml":
-          this.generateMspXml();
+          this.generateMspXml(context,);
           break;
         default:
           throw new Error(`Unknown report output format ${format}.`,);
@@ -239,8 +247,21 @@ export class Report extends PropertyTreeNode {
       this.outputs.set(format, this.outputAsText(),);
     }
 
-    if (oldTimeZone) TjTime.setTimeZone(oldTimeZone,);
     return 0;
+  }
+
+  /**
+   * Resolves the immutable time zone context for this report.
+   *
+   * @returns Report context with an explicit validated IANA time zone.
+   * @throws {TjArgumentError} When the configured time zone is invalid.
+   */
+  private formatContext(): ReportFormatContext {
+    const reportTimeZone = this.get("timezone",) as string | null;
+    const projectTimeZone = this.project.get("timezone",) as string | null;
+    const timeZone = reportTimeZone ?? projectTimeZone ?? "UTC";
+    validateTimeZone(timeZone,);
+    return Object.freeze({ timeZone, },);
   }
 
   /**
@@ -267,7 +288,9 @@ export class Report extends PropertyTreeNode {
    *   not ported yet.
    * @see docs/taskjuggler/lib/taskjuggler/reports/Report.rb:generateIntermediateFormat
    */
-  generateIntermediateFormat(): void {
+  generateIntermediateFormat(
+    context: ReportFormatContext = this.formatContext(),
+  ): void {
     const scenarios = this.get("scenarios",) as number[] | null;
     if (!scenarios || scenarios.length === 0) {
       MessageHandlerInstance.instance.warning(
@@ -310,12 +333,14 @@ export class Report extends PropertyTreeNode {
     this.content = factory(this,);
 
     // Most outputs are generated from the intermediate format.
-    this.content?.generateIntermediateFormat();
+    this.content?.generateIntermediateFormat(context,);
   }
 
   /** Report content as HTML (without the document frame). */
-  to_html(): XMLElementLike[] | XMLElementLike | string | null {
-    return this.content?.to_html ? this.content.to_html() : null;
+  to_html(
+    context: ReportFormatContext = this.formatContext(),
+  ): XMLElementLike[] | XMLElementLike | string | null {
+    return this.content?.to_html ? this.content.to_html(context,) : null;
   }
 
   /**
@@ -353,7 +378,7 @@ export class Report extends PropertyTreeNode {
   /**
    * Full HTML of the report as a string (ADR 026/027: no disk writes).
    */
-  private generateHTML(): string | null {
+  private generateHTML(context: ReportFormatContext,): string | null {
     if (!this.content) return null;
     if (!this.content.to_html) {
       this.warnUnsupported("html",);
@@ -400,13 +425,13 @@ export class Report extends PropertyTreeNode {
 
     // Frame with margins around the report.
     const frame = new XMLElement("div", { class: "tj_page", },);
-    const contentHtml = this.content.to_html();
+    const contentHtml = this.content.to_html(context,);
     for (
       const child of Array.isArray(contentHtml,) ? contentHtml : [contentHtml,]
     ) {
       frame.append(child,);
     }
-    frame.append(this.copyrightDiv(),);
+    frame.append(this.copyrightDiv(context,),);
     body.append(frame,);
 
     this.outputFileName = this.get("interactive",) || this.name === "."
@@ -418,14 +443,19 @@ export class Report extends PropertyTreeNode {
   }
 
   /** Administrative footer (copyright, project, version, date). */
-  private copyrightDiv(): XMLElement {
+  private copyrightDiv(context: ReportFormatContext,): XMLElement {
     const div = new XMLElement("div", { class: "copyright", },);
     const copyright = this.project.get("copyright",) as string | null;
     if (copyright) div.append(`${copyright} - `,);
     div.append(
       `Project: ${this.project.get("name",)} ` +
         `Version: ${this.project.get("version",) ?? ""} - Created on ` +
-        `${TjTime.now().to_s("%Y-%m-%d %H:%M:%S",)} with SyntaxMesh`,
+        `${
+          formatTemporal(
+            instantToZonedDateTime(this.project.now, context.timeZone,),
+            "%Y-%m-%d %H:%M:%S",
+          )
+        } with SyntaxMesh`,
     );
     return div;
   }
@@ -438,12 +468,14 @@ export class Report extends PropertyTreeNode {
    * The logical file name ends in `.md`. As with CSV/JSON, the content lands in
    * `output` (ADR 027).
    */
-  private generateMarkdown(): string | null {
+  private generateMarkdown(
+    context: ReportFormatContext,
+  ): string | null {
     if (!this.content?.to_markdown) {
       this.warnUnsupported("markdown",);
       return null;
     }
-    const body = this.content.to_markdown();
+    const body = this.content.to_markdown(context,);
     if (body === null) return null;
     // The project name lives in the `Project` field, not in the attribute
     // dictionary (there is no `get("name")`); the title follows the same
@@ -466,14 +498,14 @@ export class Report extends PropertyTreeNode {
   }
 
   /** CSV of the report as an array of arrays (equivalent to `CSVFile ';'`). */
-  private generateCSV(): unknown[][] | null {
+  private generateCSV(context: ReportFormatContext,): unknown[][] | null {
     // CSV can only handle the first element of the report.
     if (!this.content) return null;
     if (!this.content.to_csv) {
       this.warnUnsupported("csv",);
       return null;
     }
-    const csv = this.content.to_csv();
+    const csv = this.content.to_csv(context,);
     if (!csv) return null;
     this.outputFileName = this.name === "." ?
       "."
@@ -483,12 +515,12 @@ export class Report extends PropertyTreeNode {
   }
 
   /** JSON of the report as a string (SyntaxMesh extension — 14C.0.1). */
-  private generateJSON(): string | null {
+  private generateJSON(context: ReportFormatContext,): string | null {
     if (!this.content?.toJSON) {
       this.warnUnsupported("json",);
       return null;
     }
-    const json = this.content.toJSON();
+    const json = this.content.toJSON(context,);
     this.outputFileName = this.name === "." ?
       "."
       : this.absoluteFileName(this.name,) + ".json";
@@ -500,12 +532,12 @@ export class Report extends PropertyTreeNode {
    * Report in TJP format (`.tjp` when it exports the project, `.tji`
    * otherwise).
    */
-  private generateTJP(): string | null {
+  private generateTJP(context: ReportFormatContext,): string | null {
     if (!this.content?.to_tjp) {
       this.warnUnsupported("tjp",);
       return null;
     }
-    const tjp = this.content.to_tjp();
+    const tjp = this.content.to_tjp(context,);
     this.outputFileName = this.name === "." ? "." : this.name +
       (this.includesKeyword("definitions", "project",) ? ".tjp" : ".tji");
     this.output = tjp;
@@ -513,12 +545,12 @@ export class Report extends PropertyTreeNode {
   }
 
   /** Report in Microsoft Project XML format. */
-  private generateMspXml(): string | null {
+  private generateMspXml(context: ReportFormatContext,): string | null {
     if (!this.content?.to_mspxml) {
       this.warnUnsupported("mspxml",);
       return null;
     }
-    const xml = this.content.to_mspxml();
+    const xml = this.content.to_mspxml(context,);
     this.outputFileName = this.name === "." ?
       "."
       : this.absoluteFileName(this.name,) + ".xml";
@@ -527,12 +559,12 @@ export class Report extends PropertyTreeNode {
   }
 
   /** Report in Niku (Clarity) XML format. */
-  private generateNiku(): string | null {
+  private generateNiku(context: ReportFormatContext,): string | null {
     if (!this.content?.to_niku) {
       this.warnUnsupported("niku",);
       return null;
     }
-    const niku = this.content.to_niku();
+    const niku = this.content.to_niku(context,);
     this.outputFileName = this.name === "." ?
       "."
       : this.absoluteFileName(this.name,) + ".xml";
@@ -541,12 +573,12 @@ export class Report extends PropertyTreeNode {
   }
 
   /** Report in iCalendar format. */
-  private generateICal(): string | null {
+  private generateICal(context: ReportFormatContext,): string | null {
     if (!this.content?.to_iCal) {
       this.warnUnsupported("ical",);
       return null;
     }
-    const ical = this.content.to_iCal();
+    const ical = this.content.to_iCal(context,);
     this.outputFileName = this.name === "." ?
       "."
       : this.absoluteFileName(this.name,) + ".ics";
@@ -555,12 +587,12 @@ export class Report extends PropertyTreeNode {
   }
 
   /** ctags tag file. */
-  private generateCTags(): string | null {
+  private generateCTags(context: ReportFormatContext,): string | null {
     if (!this.content?.to_ctags) {
       this.warnUnsupported("ctags",);
       return null;
     }
-    const tags = this.content.to_ctags();
+    const tags = this.content.to_ctags(context,);
     this.outputFileName = this.name === "." ?
       "."
       : this.absoluteFileName(this.name,);

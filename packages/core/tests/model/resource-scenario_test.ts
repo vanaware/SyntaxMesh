@@ -9,7 +9,7 @@ import { Account, } from "../../src/model/account.ts";
 import { LeaveAllowanceList, LeaveList, } from "../../src/model/leave.ts";
 import { Booking, } from "../../src/scheduling/booking.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 describe("ResourceScenario", () => {
   let project: Project;
@@ -117,8 +117,8 @@ describe("ResourceScenario", () => {
       task,
       [
         new TimeInterval(
-          TjTime.fromDate(new Date("2026-01-01T00:00:00Z",),),
-          TjTime.fromDate(new Date("2026-01-01T01:00:00Z",),),
+          temporal.Instant.from("2026-01-01T00:00:00Z",),
+          temporal.Instant.from("2026-01-01T01:00:00Z",),
         ),
       ],
     );

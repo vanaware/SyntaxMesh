@@ -1,9 +1,41 @@
 import { TjArgumentError, } from "../attributes/errors.ts";
-import { ScoreboardInterval, } from "../time/scoreboard-interval.ts";
-import { Scoreboard, } from "../time/scoreboard.ts";
-import { TjTime, } from "../time/tj-time.ts";
 import { ProjectLike, } from "../model/project-like.ts";
 import { Resource, } from "../model/resource.ts";
+import { ScoreboardInterval, } from "../time/scoreboard-interval.ts";
+import { Scoreboard, } from "../time/scoreboard.ts";
+import {
+  type Duration,
+  durationTotal,
+  type Instant,
+  instantToZonedDateTime,
+  plainDateToZonedDateTime,
+  temporal,
+  zonedDateTimeToPlainDate,
+} from "../time/temporal.ts";
+
+/** Aligns an instant to a calendar boundary in the explicit project timezone. */
+function alignLimitDate(
+  instant: Instant,
+  name: string,
+  weekStartsMonday: boolean | undefined,
+  timeZone: string,
+): Instant {
+  const date = zonedDateTimeToPlainDate(
+    instantToZonedDateTime(instant, timeZone,),
+  );
+  let aligned = date;
+
+  if (name.startsWith("weekly",)) {
+    const daysSinceWeekStart = weekStartsMonday === false
+      ? date.dayOfWeek % 7
+      : date.dayOfWeek - 1;
+    aligned = date.subtract({ days: daysSinceWeekStart, },);
+  } else if (name.startsWith("monthly",)) {
+    aligned = date.with({ day: 1, },);
+  }
+
+  return plainDateToZonedDateTime(aligned, timeZone,).toInstant();
+}
 
 /**
  * A single limit (daily, weekly, monthly, ...) backed by a `Scoreboard<number>`
@@ -18,8 +50,8 @@ export class Limit {
   readonly name: string;
   /** Grid the counters are tracked on. */
   readonly interval: ScoreboardInterval;
-  /** Length of one period, in seconds. */
-  readonly period: number;
+  /** Length of one period. */
+  readonly period: Duration;
   /** Threshold the counters are compared against. */
   readonly value: number;
   /** `true` for an upper bound (max), `false` for a lower bound (min). */
@@ -28,6 +60,8 @@ export class Limit {
   resource: Resource | null;
   /** Per-period counters. */
   private scoreboard: Scoreboard<number>;
+  /** Period length converted at the numeric scoreboard boundary. */
+  private readonly periodSeconds: number;
   /** `true` when a counter changed since the last reset. */
   private dirty: boolean;
 
@@ -36,7 +70,7 @@ export class Limit {
    *
    * @param name Limit name.
    * @param interval Grid the counters are tracked on.
-   * @param period Length of one period, in seconds.
+   * @param period Length of one period.
    * @param value Threshold the counters are compared against.
    * @param upper `true` for an upper bound, `false` for a lower bound.
    * @param resource Resource the limit applies to, or `null` for any.
@@ -44,21 +78,32 @@ export class Limit {
   constructor(
     name: string,
     interval: ScoreboardInterval,
-    period: number,
+    period: Duration,
     value: number,
     upper: boolean,
     resource: Resource | null = null,
   ) {
+    if (!(period instanceof temporal.Duration)) {
+      throw new TjArgumentError("Limit period must be a Duration",);
+    }
+    const periodSeconds = durationTotal(period, "seconds",);
+    if (!Number.isInteger(periodSeconds,) || periodSeconds <= 0) {
+      throw new TjArgumentError(
+        "Limit period must resolve to a positive whole number of seconds",
+      );
+    }
+
     this.name = name;
     this.interval = interval;
     this.period = period;
+    this.periodSeconds = periodSeconds;
     this.value = value;
     this.upper = upper;
     this.resource = resource;
     this.scoreboard = new Scoreboard<number>(
-      interval.startDate().toDate(),
-      interval.endDate().toDate(),
-      period,
+      interval.startDate(),
+      interval.endDate(),
+      periodSeconds,
       0,
     );
     this.dirty = false;
@@ -120,14 +165,11 @@ export class Limit {
   /**
    * Resets the limit to its initial value (0).
    *
-   * @param index When given, resets only the slot for this index (a `TjTime` is
-   * converted first).
+   * @param index When given, resets only the slot for this index or `Instant`.
    */
-  reset(index?: number | TjTime,): void {
+  reset(index?: number | Instant,): void {
     if (index !== undefined) {
-      const idx = typeof index === "number"
-        ? index
-        : this.interval.dateToIndex(index,);
+      const idx = this.toIndex(index,);
       if (this.interval.contains(idx,)) {
         this.scoreboard.set(idx, 0,);
       }
@@ -140,14 +182,11 @@ export class Limit {
   /**
    * Increments the counter of the given index/time, when allowed.
    *
-   * @param index Index inside the limit interval (a `TjTime` is converted
-   * first).
+   * @param index Index inside the limit interval, or an `Instant`.
    * @param resource Resource that is allocating (used for filtering).
    */
-  inc(index: number | TjTime, resource: Resource | null,): void {
-    const idx = typeof index === "number"
-      ? index
-      : this.interval.dateToIndex(index,);
+  inc(index: number | Instant, resource: Resource | null,): void {
+    const idx = this.toIndex(index,);
     if (!this.interval.contains(idx,)) {
       return;
     }
@@ -162,14 +201,11 @@ export class Limit {
   /**
    * Decrements the counter of the given index/time, when allowed.
    *
-   * @param index Index inside the limit interval (a `TjTime` is converted
-   * first).
+   * @param index Index inside the limit interval, or an `Instant`.
    * @param resource Resource that is releasing (used for filtering).
    */
-  dec(index: number | TjTime, resource: Resource | null,): void {
-    const idx = typeof index === "number"
-      ? index
-      : this.interval.dateToIndex(index,);
+  dec(index: number | Instant, resource: Resource | null,): void {
+    const idx = this.toIndex(index,);
     if (!this.interval.contains(idx,)) {
       return;
     }
@@ -184,14 +220,14 @@ export class Limit {
   /**
    * Tells whether the limit is satisfied for the given index/time.
    *
-   * @param index Index inside the limit interval (a `TjTime` is converted
-   * first). `null` checks every slot.
+   * @param index Index inside the limit interval, or an `Instant`. `null`
+   * checks every slot.
    * @param upper Whether to check the upper bound (max) or the lower one (min).
    * @param resource Resource that is checking (used for filtering).
    * @returns `true` when the limit is satisfied.
    */
   ok(
-    index: number | TjTime | null,
+    index: number | Instant | null,
     upper: boolean,
     resource: Resource | null,
   ): boolean {
@@ -220,9 +256,7 @@ export class Limit {
       return true;
     }
 
-    const targetIdx = typeof index === "number"
-      ? index
-      : this.interval.dateToIndex(index,);
+    const targetIdx = this.toIndex(index,);
     if (!this.interval.contains(targetIdx,)) {
       return true;
     }
@@ -239,6 +273,19 @@ export class Limit {
     }
   }
 
+  /** Converts a supported project index or instant to a slot index. */
+  private toIndex(index: number | Instant,): number {
+    if (typeof index === "number") {
+      return index;
+    }
+    if (index instanceof temporal.Instant) {
+      return this.interval.dateToIndex(index,);
+    }
+    throw new TjArgumentError(
+      `Limit index must be a number or Instant, not a ${typeof index}`,
+    );
+  }
+
   /**
    * Converts a project index into an index of the limit scoreboard.
    *
@@ -247,7 +294,8 @@ export class Limit {
    */
   private idxToSbIdx(index: number,): number {
     return Math.trunc(
-      (index - this.interval.start) * this.interval.slotDuration / this.period,
+      (index - this.interval.start) * this.interval.slotDuration /
+        this.periodSeconds,
     );
   }
 }
@@ -337,49 +385,44 @@ export class Limits {
     resource?: Resource,
   ): void {
     // Determine limit kind and period
-    let period: number;
+    let period: Duration;
     let upper: boolean;
 
     switch (name) {
       case "dailymax":
       case "dailymin":
-        period = 86400; // 1 day in seconds
+        period = temporal.Duration.from({ days: 1, },);
         upper = name === "dailymax";
         break;
       case "weeklymax":
       case "weeklymin":
-        period = 604800; // 1 week in seconds
+        period = temporal.Duration.from({ days: 7, },);
         upper = name === "weeklymax";
         break;
       case "monthlymax":
       case "monthlymin":
-        period = 2592000; // ~30 days in seconds
+        period = temporal.Duration.from({ days: 30, },);
         upper = name === "monthlymax";
         break;
       case "maximum":
-        period = interval
+      case "minimum": {
+        const seconds = interval
           ? interval.duration()
           : (this.project
             ? this.project.get("scheduleGranularity",) as number
             : 0);
-        upper = true;
+        period = temporal.Duration.from({ seconds, },);
+        upper = name === "maximum";
         break;
-      case "minimum":
-        period = interval
-          ? interval.duration()
-          : (this.project
-            ? this.project.get("scheduleGranularity",) as number
-            : 0);
-        upper = false;
-        break;
+      }
       default:
         throw new TjArgumentError(`Unknown limit name: ${name}`,);
     }
 
     // When no interval is given, derive one from the project
     if (!interval && this.project) {
-      const startDate = this.project.get("start",);
-      const endDate = this.project.get("end",);
+      const startDate = this.project.start;
+      const endDate = this.project.end;
       const scheduleGranularity = this.project.get(
         "scheduleGranularity",
       ) as number;
@@ -390,35 +433,38 @@ export class Limits {
         );
       }
 
-      // startDate and endDate are already TjTime (from the Project)
-      const startTime = startDate as TjTime;
-      const endTime = endDate as TjTime;
+      const startInstant = startDate.toInstant();
+      const endInstant = endDate.toInstant();
 
       // Build an interval covering the whole project range
       const endIdx = Math.trunc(
-        endTime.diff(startTime,) / scheduleGranularity,
+        durationTotal(endInstant.since(startInstant,), "seconds",) /
+          scheduleGranularity,
       );
       interval = new ScoreboardInterval(
-        startTime,
+        startInstant,
         scheduleGranularity,
         0,
         endIdx,
       );
 
-      // Align start/end with the limit kind (as in Ruby Limits.rb)
-      interval.start = interval.startDate().midnight();
-      interval.end = interval.endDate().midnight();
-
-      if (name.startsWith("weekly",)) {
-        const weekStartsMonday = this.project.get(
-          "weekStartsMonday",
-        ) as boolean;
-        interval.start = interval.startDate().beginOfWeek(weekStartsMonday,);
-        interval.end = interval.endDate().beginOfWeek(weekStartsMonday,);
-      } else if (name.startsWith("monthly",)) {
-        interval.start = interval.startDate().beginOfMonth();
-        interval.end = interval.endDate().beginOfMonth();
-      }
+      // Align start/end with the limit kind in the project timezone.
+      const timeZone = this.project.timezone;
+      const weekStartsMonday = this.project.get(
+        "weekStartsMonday",
+      ) as boolean | undefined;
+      interval.start = alignLimitDate(
+        interval.startDate(),
+        name,
+        weekStartsMonday,
+        timeZone,
+      );
+      interval.end = alignLimitDate(
+        interval.endDate(),
+        name,
+        weekStartsMonday,
+        timeZone,
+      );
     }
 
     if (!interval) {
@@ -433,8 +479,10 @@ export class Limits {
     const existingIdx = this.limits.findIndex(
       (limit,) =>
         limit.name === name &&
-        limit.interval.startDate().toSeconds() === startDate.toSeconds() &&
-        limit.interval.endDate().toSeconds() === endDate.toSeconds() &&
+        limit.interval.startDate().epochNanoseconds ===
+          startDate.epochNanoseconds &&
+        limit.interval.endDate().epochNanoseconds ===
+          endDate.epochNanoseconds &&
         (limit.resource === resource || limit.resource === null ||
           resource === null),
     );
@@ -453,7 +501,7 @@ export class Limits {
    * @param index Index inside the limit intervals.
    * @param resource Resource that is allocating.
    */
-  inc(index: number | TjTime, resource?: Resource,): void {
+  inc(index: number | Instant, resource?: Resource,): void {
     const r = resource ?? null;
     for (const limit of this.limits) {
       limit.inc(index, r,);
@@ -466,7 +514,7 @@ export class Limits {
    * @param index Index inside the limit intervals.
    * @param resource Resource that is releasing.
    */
-  dec(index: number | TjTime, resource?: Resource,): void {
+  dec(index: number | Instant, resource?: Resource,): void {
     const r = resource ?? null;
     for (const limit of this.limits) {
       limit.dec(index, r,);
@@ -482,7 +530,7 @@ export class Limits {
    * @returns `true` when every limit is satisfied.
    */
   ok(
-    index: number | TjTime | null,
+    index: number | Instant | null,
     upper?: boolean,
     resource?: Resource,
   ): boolean {

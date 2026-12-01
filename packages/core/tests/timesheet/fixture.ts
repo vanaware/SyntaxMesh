@@ -11,9 +11,9 @@ import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import type { Project, } from "../../src/model/project.ts";
 import type { Resource, } from "../../src/model/resource.ts";
 import type { Task, } from "../../src/model/task.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
 import { parseProject, } from "../parser/parse-helper.ts";
+import { parseTjDate, zonedAddSeconds, } from "../../src/time/temporal.ts";
 
 /** Projeto de teste: janeiro–dezembro de 2026, tracking `plan`. */
 export const TS_PROJECT =
@@ -74,8 +74,9 @@ export function buildFixture(): TsFixture {
 /** Intervalo de `days` dias a partir de `date` (segunda-feira). */
 export function intervalOf(date: string, days = 28,): TimeInterval {
   return new TimeInterval(
-    TjTime.fromString(date,),
-    TjTime.fromString(date,).addSeconds(days * 24 * 60 * 60,),
+    parseTjDate(date, "UTC",).toInstant(),
+    zonedAddSeconds(parseTjDate(date, "UTC",), days * 24 * 60 * 60,)
+      .toInstant(),
   );
 }
 

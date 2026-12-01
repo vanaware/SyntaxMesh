@@ -30,7 +30,11 @@ import { Limits, } from "../scheduling/limits.ts";
 import type { ScoreboardInterval, } from "../time/scoreboard-interval.ts";
 import { SourceFileInfo, } from "../source-file-info.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import { TjTime, } from "../time/tj-time.ts";
+import {
+  formatTemporal,
+  instantToZonedDateTime,
+  zonedToStr,
+} from "../time/temporal.ts";
 import { PropertySet, } from "../model/property-set.ts";
 import { TableReport, } from "../reports/table-report.ts";
 import { PropertyTreeNode, } from "../model/property-tree-node.ts";
@@ -441,24 +445,25 @@ export class ProjectFileParser extends TextParser {
   setGlobalMacros(): void {
     if (!this.project || !this.tjpScanner) return;
     const sfi = this.tjpScanner.sourceFileInfo();
-    const start = this.project.get("start",) as TjTime | undefined;
-    const end = this.project.get("end",) as TjTime | undefined;
-    const now = this.project.get("now",) as TjTime | undefined;
+    const start = this.project.start;
+    const end = this.project.end;
+    const now = this.project.now;
+    const nowZoned = instantToZonedDateTime(now, this.project.timezone,);
     const timeFormat = (this.project.get("timeFormat",) as string) ??
       undefined;
     this.tjpScanner.addMacro(
-      new Macro("projectstart", start ? start.to_s() : "", sfi,),
+      new Macro("projectstart", start ? zonedToStr(start,) : "", sfi,),
     );
     this.tjpScanner.addMacro(
-      new Macro("projectend", end ? end.to_s() : "", sfi,),
+      new Macro("projectend", end ? zonedToStr(end,) : "", sfi,),
     );
     this.tjpScanner.addMacro(
-      new Macro("now", now ? now.to_s() : "", sfi,),
+      new Macro("now", zonedToStr(nowZoned,), sfi,),
     );
     this.tjpScanner.addMacro(
       new Macro(
         "today",
-        now ? now.to_s(timeFormat ?? "%Y-%m-%d",) : "",
+        formatTemporal(nowZoned, timeFormat ?? "%Y-%m-%d",),
         sfi,
       ),
     );
@@ -533,27 +538,32 @@ export class ProjectFileParser extends TextParser {
 
   /** The TimeInterval must fit entirely inside the project time frame. */
   checkInterval(iv: TimeInterval,): void {
-    const start = this.project?.get("start",) as TjTime | undefined;
-    const end = this.project?.get("end",) as TjTime | undefined;
+    const start = this.project?.start;
+    const end = this.project?.end;
     if (!start || !end) return;
+    const tz = this.project?.timezone ?? "UTC";
+    const ivStart = instantToZonedDateTime(iv.start, tz,);
+    const ivEnd = instantToZonedDateTime(iv.end, tz,);
+    const startMs = start.toInstant().epochMilliseconds;
+    const endMs = end.toInstant().epochMilliseconds;
     if (
-      iv.start.toSeconds() < start.toSeconds() ||
-      iv.start.toSeconds() >= end.toSeconds()
+      iv.start.epochMilliseconds < startMs ||
+      iv.start.epochMilliseconds >= endMs
     ) {
       this.error(
         "interval_start_in_range",
-        `Start date ${iv.start.to_s()} must be within the project time ` +
-          `frame (${start.to_s()} - ${end.to_s()})`,
+        `Start date ${zonedToStr(ivStart,)} must be within the project time ` +
+          `frame (${zonedToStr(start,)} - ${zonedToStr(end,)})`,
       );
     }
     if (
-      iv.end.toSeconds() <= start.toSeconds() ||
-      iv.end.toSeconds() > end.toSeconds()
+      iv.end.epochMilliseconds <= startMs ||
+      iv.end.epochMilliseconds > endMs
     ) {
       this.error(
         "interval_end_in_range",
-        `End date ${iv.end.to_s()} must be within the project time ` +
-          `frame (${start.to_s()} - ${end.to_s()})`,
+        `End date ${zonedToStr(ivEnd,)} must be within the project time ` +
+          `frame (${zonedToStr(start,)} - ${zonedToStr(end,)})`,
       );
     }
   }

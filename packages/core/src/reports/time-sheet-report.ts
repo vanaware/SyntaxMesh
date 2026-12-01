@@ -22,10 +22,16 @@ import type { MaterialAllocation, } from "../model/material-allocation.ts";
 import { PropertyList, } from "../model/property-list.ts";
 import { registerContentFactory, } from "../model/report-content.ts";
 import { Query, } from "../query/query.ts";
+import { queryDateFromLegacy, } from "../query/query-date-format.ts";
 import type { LogicalExpression, } from "../logic/logical-expression.ts";
 import { ReportBase, } from "./report-base.ts";
 import { TimeInterval, } from "../time/time-interval.ts";
-import type { TjTime, } from "../time/tj-time.ts";
+import {
+  zonedAddSeconds,
+  type ZonedDateTime,
+  zonedSecondsDiff,
+  zonedToStr,
+} from "../time/temporal.ts";
 
 /** Aggregate per resource in the intermediate format (Ruby `TSResourceRecord`). */
 export interface TSResourceRecord {
@@ -50,7 +56,7 @@ export interface TSTaskRecord {
   /** Remaining effort in days (effort task), or `null`. */
   remaining: string | null;
   /** Planned end (duration task), or `null`. */
-  endDate: TjTime | null;
+  endDate: ZonedDateTime | null;
   /**
    * Materials allocated to the task (extension 18.17.4): they become a commented
    * `material <id> { work/unitprice }` skeleton in the form.
@@ -137,27 +143,31 @@ export class TimeSheetReport extends ReportBase {
   /** Builds the records of both the reported and the future period. */
   override generateIntermediateFormat(): void {
     super.generateIntermediateFormat();
-    const from = this.a("start",) as TjTime;
-    const to = this.a("end",) as TjTime;
+    const from = queryDateFromLegacy(this.a("start",), this.project.timezone,)!;
+    const to = queryDateFromLegacy(this.a("end",), this.project.timezone,)!;
     this.current = this.collectRecords(from, to,);
     // Ruby (l.69-71): `newEnd` is computed and **discarded** — dead residue.
     // The future period uses the same length as the reported period.
     this.future = this.collectRecords(
       to,
-      to.addSeconds(to.toSeconds() - from.toSeconds(),),
+      zonedAddSeconds(to, zonedSecondsDiff(to, from,),),
     );
   }
 
   /** Templates in TJP syntax, one `timesheet` block per resource. */
   to_tjp(): string {
     let file = HEADER;
-    const start = this.a("start",) as TjTime;
-    const end = this.a("end",) as TjTime;
+    const start = queryDateFromLegacy(
+      this.a("start",),
+      this.project.timezone,
+    )!;
+    const end = queryDateFromLegacy(this.a("end",), this.project.timezone,)!;
 
     for (const record of this.current) {
       const resource = record.resource;
-      file +=
-        `timesheet ${resource.fullId} ${start.to_s()} - ${end.to_s()} {\n\n`;
+      file += `timesheet ${resource.fullId} ${zonedToStr(start,)} - ${
+        zonedToStr(end,)
+      } {\n\n`;
       file += `  # Vacation time: ${
         rubyFloat(
           record.vacationPercent,
@@ -176,7 +186,9 @@ export class TimeSheetReport extends ReportBase {
           if (taskRecord.remaining !== null) {
             file += `    remaining ${taskRecord.remaining}d\n`;
           } else {
-            file += `    end ${taskRecord.endDate?.to_s() ?? ""}\n`;
+            file += `    end ${
+              taskRecord.endDate ? zonedToStr(taskRecord.endDate,) : ""
+            }\n`;
           }
           const comment = taskRecord.workDays > 1.0 ? "" : "# ";
           file += `    ${comment}status green "Your headline here!" {\n` +
@@ -237,8 +249,8 @@ export class TimeSheetReport extends ReportBase {
    * @returns One record per visible leaf resource.
    */
   private collectRecords(
-    from: TjTime,
-    to: TjTime,
+    from: ZonedDateTime,
+    to: ZonedDateTime,
   ): TSResourceRecord[] {
     const project = this.project;
 
@@ -289,8 +301,7 @@ export class TimeSheetReport extends ReportBase {
     );
 
     const weeklyWorkingDays = project.weeklyWorkingDays();
-    const weeksToReport = (to.toSeconds() - from.toSeconds()) /
-      (60 * 60 * 24 * 7);
+    const weeksToReport = zonedSecondsDiff(to, from,) / (60 * 60 * 24 * 7);
 
     const records: TSResourceRecord[] = [];
     for (const resource of resourceList.toArray()) {
@@ -329,12 +340,17 @@ export class TimeSheetReport extends ReportBase {
       assignedTaskList.sort();
 
       for (const task of assignedTaskList.toArray()) {
-        const taskStart = task.getForScenario("start", scenarioIdx,) as TjTime;
-        const taskEnd = task.getForScenario("end", scenarioIdx,) as TjTime;
+        const taskStart = task.getForScenario(
+          "start",
+          scenarioIdx,
+        ) as ZonedDateTime;
+        const taskEnd = task.getForScenario("end", scenarioIdx,) as
+          | ZonedDateTime
+          | null;
         if (!task.leaf()) continue;
         if (
-          !new TimeInterval(from, to,).overlaps(
-            new TimeInterval(taskStart, taskEnd,),
+          !new TimeInterval(from.toInstant(), to.toInstant(),).overlaps(
+            new TimeInterval(taskStart.toInstant(), taskEnd!.toInstant(),),
           )
         ) {
           continue;
@@ -352,7 +368,7 @@ export class TimeSheetReport extends ReportBase {
           100.0;
 
         let remaining: string | null = null;
-        let endDate: TjTime | null = null;
+        let endDate: ZonedDateTime | null = null;
         if (
           ((task.getForScenario("effort", scenarioIdx,) as number) ?? 0) > 0
         ) {
@@ -363,8 +379,10 @@ export class TimeSheetReport extends ReportBase {
           query.process();
           remaining = query.to_s();
         } else {
-          // Duration task: planned end.
-          endDate = taskEnd;
+          // Duration task: planned end (canonical, so `zonedToStr` renders it).
+          endDate = taskEnd
+            ? queryDateFromLegacy(taskEnd, project.timezone,)
+            : null;
         }
 
         record.tasks.push({

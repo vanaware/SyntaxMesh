@@ -1,6 +1,6 @@
 import { Project, } from "../../src/model/project.ts";
 import { Scenario, } from "../../src/model/scenario.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 
 /**
  * Cria um projeto real para testes.
@@ -18,12 +18,25 @@ export function createTestProject(
     "Test Project",
     "0.0.0-test",
     flatNamespace,
+    {
+      timezone: "UTC",
+      clock: () => temporal.Instant.from("2026-01-01T00:00:00Z",),
+    },
   );
 
   // Configura defaults para start/end/now/scheduleGranularity
-  project.set("start", TjTime.fromString("2026-01-01",),);
-  project.set("end", TjTime.fromString("2026-12-31",),);
-  project.set("now", TjTime.fromString("2026-01-01",),);
+  project.set(
+    "start",
+    temporal.ZonedDateTime.from("2026-01-01T00:00:00Z[UTC]",),
+  );
+  project.set(
+    "end",
+    temporal.ZonedDateTime.from("2026-12-31T00:00:00Z[UTC]",),
+  );
+  project.set(
+    "now",
+    temporal.Instant.from("2026-01-01T00:00:00Z",),
+  );
   project.set("scheduleGranularity", 3600,);
 
   // Adiciona cenários extras além do cenário "plan" padrão

@@ -19,9 +19,19 @@ import { Report, } from "../../src/model/report.ts";
 import type { Material, } from "../../src/model/material.ts";
 import type { MaterialAllocation, } from "../../src/model/material-allocation.ts";
 import type { MaterialBooking, } from "../../src/model/material-booking.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TjpExportRE, } from "../../src/reports/tjp-export-re.ts";
+
+const D = (s: string,): ZonedDateTime =>
+  temporal.ZonedDateTime.from(`${s}T00:00:00[UTC]`,);
+const dateOf = (instant: Instant,): string =>
+  instantToZonedDateTime(instant, "UTC",).toPlainDate().toString();
 
 const SOURCE = PROJECT_HEADER +
   "flags critical\n" +
@@ -43,8 +53,8 @@ function exportReport(
   taskAttributes: string[],
 ): Report {
   const report = new Report(project, "tj", "export.tji", null,);
-  report.set("start", TjTime.fromString("2026-01-01",),);
-  report.set("end", TjTime.fromString("2026-12-31",),);
+  report.set("start", D("2026-01-01",),);
+  report.set("end", D("2026-12-31",),);
   report.set("scenarios", [0,],);
   report.set("sortResources", [],);
   report.set("sortTasks", [],);
@@ -255,8 +265,8 @@ function materialBookings(
   ) as MaterialBooking[];
 }
 
-const P_DAY = TjTime.fromString("2026-01-01",);
-const P_END = TjTime.fromString("2026-12-31",);
+const P_DAY = D("2026-01-01",);
+const P_END = D("2026-12-31",);
 
 describe("Onda D3: round-trip do booking temporal (export)", () => {
   it("perday preserva modifier e o intervalo de vários dias", () => {
@@ -272,8 +282,14 @@ describe("Onda D3: round-trip do booking temporal (export)", () => {
     assertEquals(b.quantity, 10,);
     assertEquals(b.tail.modifier, "perday",);
     assertEquals(b.isTemporal(), true,);
-    assertEquals(String(b.tail.intervals[0]!.start,), "2026-01-01",);
-    assertEquals(String(b.tail.intervals[0]!.end,), "2026-01-04",);
+    assertEquals(
+      dateOf(b.tail.intervals[0]!.start,),
+      "2026-01-01",
+    );
+    assertEquals(
+      dateOf(b.tail.intervals[0]!.end,),
+      "2026-01-04",
+    );
     // 3 dias cobertos × 10 = 30 no período todo.
     assertEquals(b.quantityInPeriod(P_DAY, P_END,), 30,);
   });
@@ -289,8 +305,14 @@ describe("Onda D3: round-trip do booking temporal (export)", () => {
     const b = bookings[0]!;
     assertEquals(b.tail.modifier, "distributed",);
     assertEquals(b.tail.intervals.length, 2,);
-    assertEquals(String(b.tail.intervals[0]!.end,), "2026-02-06",);
-    assertEquals(String(b.tail.intervals[1]!.start,), "2026-03-01",);
+    assertEquals(
+      dateOf(b.tail.intervals[0]!.end,),
+      "2026-02-06",
+    );
+    assertEquals(
+      dateOf(b.tail.intervals[1]!.start,),
+      "2026-03-01",
+    );
     // 5 + 1 = 6 dias cobertos; distributed espalha o valor cheio no período.
     assertEquals(b.quantityInPeriod(P_DAY, P_END,), 200,);
   });
@@ -305,20 +327,23 @@ describe("Onda D3: round-trip do booking temporal (export)", () => {
     );
     const b = bookings[0]!;
     assertEquals(b.tail.modifier, "onend",);
-    assertEquals(String(b.tail.intervals[0]!.end,), "2026-04-05",);
+    assertEquals(
+      dateOf(b.tail.intervals[0]!.end,),
+      "2026-04-05",
+    );
     // Período que só alcança o último dia coberto (04-04) ⇒ valor integral.
     assertEquals(
       b.quantityInPeriod(
-        TjTime.fromString("2026-04-04",),
-        TjTime.fromString("2026-04-04",),
+        D("2026-04-04",),
+        D("2026-04-04",),
       ),
       30,
     );
     // Período antes do fim coberto ⇒ 0.
     assertEquals(
       b.quantityInPeriod(
-        TjTime.fromString("2026-04-01",),
-        TjTime.fromString("2026-04-03",),
+        D("2026-04-01",),
+        D("2026-04-03",),
       ),
       0,
     );

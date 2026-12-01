@@ -8,7 +8,7 @@
  * @see docs/taskjuggler/lib/taskjuggler/ICalendar.rb:163-174
  */
 
-import { TjTime, } from "../time/tj-time.ts";
+import type { ZonedDateTime, } from "../time/temporal.ts";
 import { Component, } from "./component.ts";
 import type { ICalendar, } from "./i-calendar.ts";
 
@@ -28,7 +28,7 @@ export class Journal extends Component {
     ical: ICalendar,
     uid: string,
     summary: string,
-    startDate: TjTime,
+    startDate: ZonedDateTime,
   ) {
     super(ical, uid, summary, startDate,);
     ical.addJournal(this,);

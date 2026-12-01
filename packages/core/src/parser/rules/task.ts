@@ -10,7 +10,10 @@
  *
  * @see docs/taskjuggler/lib/taskjuggler/TjpSyntaxRules.rb
  */
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import { TimeInterval, } from "../../time/time-interval.ts";
 import { Task, } from "../../model/task.ts";
 import { Resource, } from "../../model/resource.ts";
@@ -597,8 +600,8 @@ export function registerTaskRules(p: ProjectFileParser,): void {
         const sas = this.shiftAssignments as ShiftAssignments;
         const interval = (this.val[1] as TimeInterval | null) ??
           new TimeInterval(
-            this.project!.get("start",) as TjTime,
-            this.project!.get("end",) as TjTime,
+            (this.project!.get("start",) as ZonedDateTime).toInstant(),
+            (this.project!.get("end",) as ZonedDateTime).toInstant(),
           );
         const shift = this.val[0] as { scenario: (i: number,) => unknown };
         if (
@@ -780,7 +783,7 @@ export function registerTaskRules(p: ProjectFileParser,): void {
       function (this: ProjectFileParser,): unknown {
         this.journalEntry = new JournalEntry(
           this.project!.journal,
-          this.val[1] as TjTime,
+          this.val[1] as ZonedDateTime,
           String(this.val[2],),
           this.property,
           this.sourceFileInfo[0] ?? null,
@@ -1347,10 +1350,14 @@ export function registerTaskRules(p: ProjectFileParser,): void {
         const iv = this.val[1] as TimeInterval;
         asProp(this,).setForScenario(
           "start",
-          iv.start,
+          instantToZonedDateTime(iv.start, this.project!.timezone,),
           this.scenarioIdx,
         );
-        asProp(this,).setForScenario("end", iv.end, this.scenarioIdx,);
+        asProp(this,).setForScenario(
+          "end",
+          instantToZonedDateTime(iv.end, this.project!.timezone,),
+          this.scenarioIdx,
+        );
         return null;
       },
     );

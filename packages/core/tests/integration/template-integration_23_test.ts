@@ -18,7 +18,7 @@ import { assert, assertEquals, } from "@std/assert";
 import { describe, it, } from "@std/testing/bdd";
 import { MessageHandlerInstance, } from "../../src/message-handler.ts";
 import { TaskJuggler, } from "../../src/taskjuggler.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { loadTemplateFixture, } from "../golden/template-expansion-snapshot.ts";
 import { parseProject, } from "../parser/parse-helper.ts";
 import type { Project, } from "../../src/model/project.ts";
@@ -33,7 +33,6 @@ import type { Report, } from "../../src/model/report.ts";
 
 // Fuso fixo: as datas têm de ser comparáveis entre as duas variantes e com o
 // resto da suíte (mesma convenção de `parser-scheduler_e2e_test.ts`).
-TjTime.setTimeZone("UTC",);
 
 /**
  * Cabeçalho comum das variantes de 23.7.4: o registro do template só existe na
@@ -112,7 +111,11 @@ function parseAndSchedule(text: string,): Project {
 
 /** Data (YYYY-MM-DD) do atributo, ou `<null>`. */
 function iso(value: unknown,): string {
-  return value instanceof TjTime ? value.toString().slice(0, 10,) : "<null>";
+  if (value instanceof temporal.PlainDate) return value.toString();
+  if (value instanceof temporal.ZonedDateTime) {
+    return value.toPlainDate().toString();
+  }
+  return "<null>";
 }
 
 /** `fullId` das alocações, em ordem. */
@@ -190,8 +193,8 @@ task t2 "Build" {
 /** Soma do `turnover` de cada task folha para a conta `dev`. */
 function turnoverOf(project: Project,): number {
   const account = project.account("dev",) as Account;
-  const start = project.dateToIdx(project.get("start",) as TjTime,);
-  const end = project.dateToIdx(project.get("end",) as TjTime,);
+  const start = project.dateToIdx(project.start!,);
+  const end = project.dateToIdx(project.end!,);
   let total = 0;
   for (const task of project.tasks.toArray() as Task[]) {
     total += (task.scenarioData(0,) as TaskScenario).turnover(

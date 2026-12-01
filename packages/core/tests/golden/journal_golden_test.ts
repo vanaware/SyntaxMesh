@@ -26,11 +26,14 @@ import { Project, } from "../../src/model/project.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
 import { JournalEntry, } from "../../src/model/journal.ts";
+import { legacyJournalQuery, } from "../../src/model/journal-query-adapter.ts";
 import { Query, } from "../../src/query/query.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import { temporal, } from "../../src/time/temporal.ts";
 import { LogicalExpression, } from "../../src/logic/logical-expression.ts";
 import { LogicalFlag, } from "../../src/logic/logical-flag.ts";
 import type { RichTextIntermediate, } from "../../src/richtext/rich-text-intermediate.ts";
+
+const D = (s: string,) => temporal.ZonedDateTime.from(`${s}T00:00:00Z[UTC]`,);
 
 interface GoldenCase {
   description: string;
@@ -67,7 +70,7 @@ function buildFixture(): Fixture {
 
   const kickoff = new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-05",),
+    D("2026-01-05",),
     "Kickoff",
     t1,
   );
@@ -75,7 +78,7 @@ function buildFixture(): Fixture {
 
   const risk = new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-10",),
+    D("2026-01-10",),
     "Risk Found",
     t1,
   );
@@ -87,7 +90,7 @@ function buildFixture(): Fixture {
 
   const child = new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-12",),
+    D("2026-01-12",),
     "Child Update",
     t11,
   );
@@ -95,7 +98,7 @@ function buildFixture(): Fixture {
 
   const late = new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-15",),
+    D("2026-01-15",),
     "Build Late",
     t2,
   );
@@ -105,14 +108,14 @@ function buildFixture(): Fixture {
 
   new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-18",),
+    D("2026-01-18",),
     "Global Note",
     null,
   );
 
   const secret = new JournalEntry(
     journal,
-    TjTime.fromString("2026-01-28",),
+    D("2026-01-28",),
     "Secret Note",
     t2,
   );
@@ -145,8 +148,8 @@ function render(c: GoldenCase,): string {
   const query = new Query({
     project,
     property: c.property ? byId.get(c.property,) ?? null : null,
-    start: TjTime.fromString(c.start,),
-    end: TjTime.fromString(c.end,),
+    start: D(c.start,),
+    end: D(c.end,),
     scenarioIdx: 0,
     journalMode: c.mode,
     journalAttributes: c.attributes,
@@ -155,7 +158,7 @@ function render(c: GoldenCase,): string {
     hideJournalEntry: hide,
     timeFormat: "%Y-%m-%d",
   },);
-  project.journal.to_rti(query,);
+  project.journal.to_rti(legacyJournalQuery(query,),);
   const rti = query.rti as RichTextIntermediate | null;
   assertEquals(rti === null, false, "to_rti não pode devolver null",);
   return normalize((rti as RichTextIntermediate).to_s(),);

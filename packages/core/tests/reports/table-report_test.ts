@@ -18,7 +18,11 @@ import { Task, } from "../../src/model/task.ts";
 import { Account, } from "../../src/model/account.ts";
 import { AttributeType, } from "../../src/attributes/attribute-type.ts";
 import { Query, } from "../../src/query/query.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  parseTjDate,
+  type ZonedDateTime,
+  zonedSecondsDiff,
+} from "../../src/time/temporal.ts";
 import type { XMLElementLike, } from "../../src/xml/xml-element-like.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { ReportTable, } from "../../src/reports/report-table.ts";
@@ -30,6 +34,14 @@ import { TableColumnDefinition, } from "../../src/reports/table-column-definitio
 import { TableReport, } from "../../src/reports/table-report.ts";
 import type { TableReportColumn, } from "../../src/reports/table-report-column.ts";
 import { GanttChart, } from "../../src/gantt/gantt-chart.ts";
+
+/** Segundos inteiros de qualquer forma temporal (parity com Ruby `to_seconds`). */
+function secs(
+  value: ZonedDateTime | null | undefined,
+): number {
+  if (value === null || value === undefined) return NaN;
+  return Math.floor(value.toInstant().epochMilliseconds / 1000,);
+}
 
 /** Subclasse concreta que expõe os membros protegidos de TableReport. */
 class TestTableReport extends TableReport {
@@ -154,59 +166,68 @@ describe("TableReport (14.12)", () => {
   describe("adjustColumnPeriod", () => {
     it("guarda datas brutas quando o usuário fixa o período da coluna", () => {
       const def = new TableColumnDefinition("effort", "Effort",);
-      def.start = TjTime.fromString("2026-02-01",);
-      def.end = TjTime.fromString("2026-02-10",);
+      def.start = parseTjDate("2026-02-01", "UTC",);
+      def.end = parseTjDate("2026-02-10", "UTC",);
       tr.adj(def, [], [],);
       const info = tr.columnInfo(def,)!;
-      assertEquals(info.start?.toSeconds(), def.start!.toSeconds(),);
-      assertEquals(info.end?.toSeconds(), def.end!.toSeconds(),);
+      assertEquals(secs(info.start,), secs(def.start,),);
+      assertEquals(secs(info.end,), secs(def.end,),);
     });
 
     it("guarda datas brutas quando não há tarefas", () => {
-      report.set("start", TjTime.fromString("2026-03-01",),);
-      report.set("end", TjTime.fromString("2026-03-20",),);
+      report.set("start", parseTjDate("2026-03-01", "UTC",),);
+      report.set("end", parseTjDate("2026-03-20", "UTC",),);
       const def = new TableColumnDefinition("effort", "Effort",);
       tr.adj(def, [], [],);
       const info = tr.columnInfo(def,)!;
       assertEquals(
-        info.start?.toSeconds(),
-        (report.get("start",) as TjTime).toSeconds(),
+        secs(info.start,),
+        secs(report.get("start",) as ZonedDateTime,),
       );
       assertEquals(
-        info.end?.toSeconds(),
-        (report.get("end",) as TjTime).toSeconds(),
+        secs(info.end,),
+        secs(report.get("end",) as ZonedDateTime,),
       );
     });
 
     it("expande o período para coluna de calendário com tarefas", () => {
       const task = new Task(project, "t1", "T1", null,);
       const def = new TableColumnDefinition("daily", undefined,);
-      report.force("start", project.get("start",),);
-      report.force("end", project.get("end",),);
+      report.force("start", project.start,);
+      report.force("end", project.end,);
       report.force("scenarios", [0,],);
-      const projStart = project.get("start",) as TjTime;
-      const projEnd = project.get("end",) as TjTime;
+      const projStart = project.start!;
+      const projEnd = project.end!;
       tr.adj(def, [task,], [0,],);
       const info = tr.columnInfo(def,)!;
       // Margem de 2 dias em cada ponta (span do projeto >> mínimo diário).
-      assertEquals(info.start!.diff(projStart,), -172800,);
-      assertEquals(info.end!.diff(projEnd,), 172800,);
+      assertEquals(
+        zonedSecondsDiff(info.start!, projStart.toInstant(),),
+        -172800,
+      );
+      assertEquals(
+        zonedSecondsDiff(info.end!, projEnd.toInstant(),),
+        172800,
+      );
     });
 
     it("respeita doNotAdjustStart em coluna de calendário estreita", () => {
       // Início fixado pelo usuário (coluna) mantém-se; fim é ajustado.
-      report.force("end", project.get("end",),);
-      const fixedStart = TjTime.fromString("2026-10-01",);
+      report.force("end", project.end,);
+      const fixedStart = parseTjDate("2026-10-01", "UTC",);
       const def = new TableColumnDefinition("daily", undefined,);
       def.start = fixedStart; // usuário fixou o início → não ajusta
       const task = new Task(project, "t2", "T2", null,);
       report.force("scenarios", [0,],);
-      const projEnd = project.get("end",) as TjTime;
+      const projEnd = project.end!;
       tr.adj(def, [task,], [0,],);
       const info = tr.columnInfo(def,)!;
-      assertEquals(info.start!.toSeconds(), fixedStart.toSeconds(),);
+      assertEquals(secs(info.start,), secs(fixedStart,),);
       // Fim (livre) é empurrado para frente pela margem.
-      assert(info.end!.compareTo(projEnd,) > 0, "end deve crescer",);
+      assert(
+        zonedSecondsDiff(info.end!, projEnd.toInstant(),) > 0,
+        "end deve crescer",
+      );
     });
 
     it("lança para escala de gráfico desconhecida", () => {
@@ -230,8 +251,8 @@ describe("TableReport (14.12)", () => {
 
     it("coluna padrão: cell1 com 2 linhas, cell2 oculta", () => {
       const def = new TableColumnDefinition("name", "Name",);
-      def.start = TjTime.fromString("2026-10-01",);
-      def.end = TjTime.fromString("2026-10-10",);
+      def.start = parseTjDate("2026-10-01", "UTC",);
+      def.end = parseTjDate("2026-10-10", "UTC",);
       tr.adj(def, [], [],);
       tr.header(def,);
       const col = def.column as ReportTableColumn;
@@ -241,10 +262,10 @@ describe("TableReport (14.12)", () => {
     });
 
     it("coluna chart cria um GanttChart no cabeçalho (Fase 15.12)", () => {
-      report.force("now", TjTime.fromString("2026-10-05",),);
+      report.force("now", parseTjDate("2026-10-05", "UTC",),);
       const def = new TableColumnDefinition("chart", undefined,);
-      def.start = TjTime.fromString("2026-10-01",);
-      def.end = TjTime.fromString("2026-10-10",);
+      def.start = parseTjDate("2026-10-01", "UTC",);
+      def.end = parseTjDate("2026-10-10", "UTC",);
       tr.adj(def, [], [],);
       tr.header(def,);
       const col = def.column as ReportTableColumn;
@@ -254,8 +275,8 @@ describe("TableReport (14.12)", () => {
     });
 
     it("coluna daily embute uma ColumnTable com scrollbar", () => {
-      report.set("start", TjTime.fromString("2026-10-05",),);
-      report.set("end", TjTime.fromString("2026-10-06",),);
+      report.set("start", parseTjDate("2026-10-05", "UTC",),);
+      report.set("end", parseTjDate("2026-10-06", "UTC",),);
       const def = new TableColumnDefinition("daily", undefined,);
       tr.adj(def, [], [],);
       tr.header(def,);

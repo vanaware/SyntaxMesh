@@ -19,10 +19,11 @@
  * @see docs/syntaxmesh/fases/fase-22-vscode-extension-tarefas.md §22.5.6/§22.12.4
  * @see docs/syntaxmesh/fases/fase-24-cli-adendo.md §5.1 (P4.1 decision)
  */
-import type {
-  ExecutionRequest,
-  ExecutionResult,
-  ListReportsEntry,
+import {
+  type ExecutionRequest,
+  type ExecutionResult,
+  type ListReportsEntry,
+  temporal,
 } from "@vanaware/syntaxmesh";
 import { ProjectCache, summarize, } from "./project-cache.ts";
 import {
@@ -92,9 +93,13 @@ export class DaemonCore {
 
   /**
    * @param execute the core entry point (host injects the real `execute`).
-   * @param clock epoch-milliseconds source; defaults to `Date.now`.
+   * @param clock epoch-milliseconds source; defaults to the core's canonical
+   * Temporal clock (`temporal.Now.instant()` read at the daemon boundary).
    */
-  constructor(execute: ExecuteFn, clock: Clock = () => Date.now(),) {
+  constructor(
+    execute: ExecuteFn,
+    clock: Clock = () => temporal.Now.instant().epochMilliseconds,
+  ) {
     this.execute = execute;
     this.clock = clock;
   }

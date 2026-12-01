@@ -8,7 +8,6 @@ import { LanguageRegistry, } from "../../src/i18n/registry.ts";
 import { en, } from "../../src/i18n/en.ts";
 import { ptBR, } from "../../src/i18n/pt-BR.ts";
 import type { ScannerToken, } from "../../src/lexer/scanner.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 
 /** Cria scanner sobre buffer de texto e acumula todos os tokens. */
 function scanAll(
@@ -142,10 +141,13 @@ describe("ProjectFileScanner (10.9)", () => {
     ],);
   });
 
-  it("10.9.1.6 DATE vira TjTime", () => {
+  it("10.9.1.6 DATE fica como texto (regra aplica o fuso do projeto)", () => {
     const t = scanAll("2026-01-31",)[0]!;
     assertEquals(t[0], "DATE",);
-    assert(t[1] instanceof TjTime,);
+    // 25.7.2: o scanner apenas valida a estrutura do DATE e devolve o texto
+    // bruto — NÃO resolve fuso (era `LegacyTime.fromString`, que lia o
+    // `currentTimeZone` global). A regra `date` aplica o timezone do projeto.
+    assertEquals(t[1], "2026-01-31",);
   });
 
   it("10.9.1.6 TIME 'hh:mm' vira segundos", () => {

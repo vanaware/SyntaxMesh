@@ -12,6 +12,12 @@
  */
 import type { XMLElementLike, } from "../xml/xml-element-like.ts";
 
+/** Immutable formatting context shared by one report generation. */
+export interface ReportFormatContext {
+  /** IANA time zone used to render report dates. */
+  readonly timeZone: string;
+}
+
 /**
  * Structural interface of a report content object.
  *
@@ -22,26 +28,28 @@ import type { XMLElementLike, } from "../xml/xml-element-like.ts";
  */
 export interface ReportContent {
   /** Builds the intermediate format the converters below consume. */
-  generateIntermediateFormat(): void;
+  generateIntermediateFormat(context: ReportFormatContext,): void;
 
   /** HTML output, as XML elements or as a raw string. */
-  to_html?(): XMLElementLike[] | XMLElementLike | string;
+  to_html?(
+    context: ReportFormatContext,
+  ): XMLElementLike[] | XMLElementLike | string;
   /** CSV output, as a matrix of cells. */
-  to_csv?(): unknown[][] | null;
+  to_csv?(context: ReportFormatContext,): unknown[][] | null;
   /** Markdown rendering of the intermediate format (SyntaxMesh extension). */
-  to_markdown?(): string | null;
+  to_markdown?(context: ReportFormatContext,): string | null;
   /** JSON rendering of the intermediate format (extension 14C.0.1). */
-  toJSON?(): string;
+  toJSON?(context: ReportFormatContext,): string;
   /** TaskJuggler project syntax output. */
-  to_tjp?(): string;
+  to_tjp?(context: ReportFormatContext,): string;
   /** Microsoft Project XML output. */
-  to_mspxml?(): string;
+  to_mspxml?(context: ReportFormatContext,): string;
   /** Niku report output. */
-  to_niku?(): string;
+  to_niku?(context: ReportFormatContext,): string;
   /** iCalendar output. */
-  to_iCal?(): string;
+  to_iCal?(context: ReportFormatContext,): string;
   /** Ctags output. */
-  to_ctags?(): string;
+  to_ctags?(context: ReportFormatContext,): string;
 }
 
 /** Factory that builds the content object for the report hosting it. */

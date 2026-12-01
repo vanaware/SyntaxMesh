@@ -33,6 +33,7 @@ import {
   RESOURCE_LIST_FILE,
   SHEET_EXTENSION,
 } from "../../../src/sheets/sheet-receiver.ts";
+import { temporal, } from "../../../src/time/temporal.ts";
 import { fakeOpfs, } from "../../helpers/fake-opfs.ts";
 
 const DATE = "2026-05-18";
@@ -460,7 +461,10 @@ describe("SsSenderApp / SsReceiverApp", () => {
   it("SsSenderApp usa o default de quarta-feira e manda o template", async () => {
     const store = fakeOpfs();
     // 2026-05-18 é segunda; a próxima quarta é 2026-05-20.
-    assertEquals(parseEndDate(3, new Date(2026, 4, 11,),), "2026-05-13",);
+    assertEquals(
+      parseEndDate(3, temporal.Instant.from("2026-05-11T10:00:00Z",),),
+      "2026-05-13",
+    );
     const app = new SsSenderApp({ dryRun: true, config: CONFIG, },);
     app.setEndDate(DATE,);
 

@@ -15,6 +15,7 @@
  */
 import { type Task, } from "../model/task.ts";
 import { type ProjectLike, } from "../model/project-like.ts";
+import { type PlainDate, temporal, } from "../time/temporal.ts";
 
 /** Canonical timebasis value (complement2 §2.2). */
 export type Timebasis = "duration" | "length";
@@ -78,9 +79,9 @@ export interface DistributionContext {
   /** Resolved timebasis of the task (resolvedTimebasis). */
   timebasis: Timebasis;
   /** Calendar working day (shift/project workinghours, no leaves). */
-  isWorkingCalendarDay: (day: Date,) => boolean;
+  isWorkingCalendarDay: (day: PlainDate,) => boolean;
   /** Closed leave intervals [start, end] (shift/project). */
-  leaves: Array<{ start: Date; end: Date }>;
+  leaves: Array<{ start: PlainDate; end: PlainDate }>;
   /** project.weekStartsMonday — defines the start of the week (perweek). */
   weekStartsMonday: boolean;
   /** Working hours per day (project.dailyworkinghours) — for perhour. */
@@ -90,31 +91,30 @@ export interface DistributionContext {
 /** Period-dependent modifiers (§3.2). */
 export type PeriodModifier = "perhour" | "perday" | "perweek" | "permonth";
 
-const MS_DAY = 86400000;
-
-/** UTC midnight of a Date (day arithmetic closed in UTC). */
-function dayStart(d: Date,): number {
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(),);
-}
-
-/** Closed days between start and end (inclusive), in 1-day UTC steps. */
-function* eachDay(start: Date, end: Date,): Generator<number> {
-  const s = dayStart(start,);
-  const e = dayStart(end,);
-  for (let t = s; t <= e; t += MS_DAY) yield t;
-}
-
-function dayFromDate(ms: number,): Date {
-  return new Date(ms,);
+/** Inclusive calendar dates from `start` through `end`. */
+function* eachDay(start: PlainDate, end: PlainDate,): Generator<PlainDate> {
+  if (temporal.PlainDate.compare(start, end,) > 0) return;
+  for (
+    let day = start;
+    temporal.PlainDate.compare(day, end,) <= 0;
+    day = day.add({ days: 1, },)
+  ) {
+    yield day;
+  }
 }
 
 /** Day covered by some leave (closed intervals). */
 export function inLeaves(
-  ms: number,
-  leaves: Array<{ start: Date; end: Date }>,
+  day: PlainDate,
+  leaves: Array<{ start: PlainDate; end: PlainDate }>,
 ): boolean {
-  for (const l of leaves) {
-    if (ms >= dayStart(l.start,) && ms <= dayStart(l.end,)) return true;
+  for (const leave of leaves) {
+    if (
+      temporal.PlainDate.compare(day, leave.start,) >= 0 &&
+      temporal.PlainDate.compare(day, leave.end,) <= 0
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -125,16 +125,15 @@ export function inLeaves(
  * leave.
  */
 export function countEligibleDays(
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   ctx: DistributionContext,
 ): number {
   let n = 0;
-  for (const ms of eachDay(start, end,)) {
-    if (ctx.timebasis === "duration") {
-      n++;
-    } else if (
-      ctx.isWorkingCalendarDay(dayFromDate(ms,),) && !inLeaves(ms, ctx.leaves,)
+  for (const day of eachDay(start, end,)) {
+    if (
+      ctx.timebasis === "duration" ||
+      (ctx.isWorkingCalendarDay(day,) && !inLeaves(day, ctx.leaves,))
     ) {
       n++;
     }
@@ -148,38 +147,35 @@ export function countEligibleDays(
  * timebasis (property 8).
  */
 export function countWorkingHours(
-  start: Date,
-  end: Date,
-  isWorkingCalendarDay: (day: Date,) => boolean,
+  start: PlainDate,
+  end: PlainDate,
+  isWorkingCalendarDay: (day: PlainDate,) => boolean,
   hoursPerDay: number,
-  leaves: Array<{ start: Date; end: Date }> = [],
+  leaves: Array<{ start: PlainDate; end: PlainDate }> = [],
 ): number {
   let n = 0;
-  for (const ms of eachDay(start, end,)) {
-    const d = dayFromDate(ms,);
-    if (isWorkingCalendarDay(d,) && !inLeaves(ms, leaves,)) n += hoursPerDay;
+  for (const day of eachDay(start, end,)) {
+    if (isWorkingCalendarDay(day,) && !inLeaves(day, leaves,)) {
+      n += hoursPerDay;
+    }
   }
   return n;
 }
 
-/** Week start (UTC ms) containing `ms`, according to weekStartsMonday. */
-function weekStartMs(ms: number, weekStartsMonday: boolean,): number {
-  const d = new Date(ms,);
-  const wd = d.getUTCDay(); // 0=dom
-  const offset = weekStartsMonday ? (wd + 6) % 7 : wd;
-  return ms - offset * MS_DAY;
+/** Week start containing `day`, according to `weekStartsMonday`. */
+function weekStart(day: PlainDate, weekStartsMonday: boolean,): PlainDate {
+  const offset = weekStartsMonday ? (day.dayOfWeek + 6) % 7 : day.dayOfWeek % 7;
+  return day.subtract({ days: offset, },);
 }
 
-/** First day of the month of `ms` (UTC). */
-function monthStartMs(ms: number,): number {
-  const d = new Date(ms,);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1,);
+/** First day of the month of `day`. */
+function monthStart(day: PlainDate,): PlainDate {
+  return day.with({ day: 1, },);
 }
 
-/** Last day of the month of `ms` (UTC, ms of the day). */
-function monthEndMs(ms: number,): number {
-  const d = new Date(monthStartMs(ms,),);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0,);
+/** Last day of the month of `day`. */
+function monthEnd(day: PlainDate,): PlainDate {
+  return monthStart(day,).add({ months: 1, },).subtract({ days: 1, },);
 }
 
 /**
@@ -191,33 +187,31 @@ function monthEndMs(ms: number,): number {
  */
 function perPeriodFormula(
   amount: number,
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   ctx: DistributionContext,
-  periodOf: (ms: number,) => number,
-  periodEnd: (ms: number,) => number,
+  periodOf: (day: PlainDate,) => PlainDate,
+  periodEnd: (day: PlainDate,) => PlainDate,
 ): number {
   let total = 0;
-  const seen = new Set<number>();
-  for (const ms of eachDay(start, end,)) {
-    const p = periodOf(ms,);
-    if (seen.has(p,)) continue;
-    seen.add(p,);
-    const pEnd = periodEnd(p,);
-    // Numerator and denominator of period P.
+  const seen = new Set<string>();
+  for (const day of eachDay(start, end,)) {
+    const periodStart = periodOf(day,);
+    const key = periodStart.toString();
+    if (seen.has(key,)) continue;
+    seen.add(key,);
+    const periodLastDay = periodEnd(periodStart,);
     let num = 0;
     let den = 0;
-    for (let t = p; t <= pEnd; t += MS_DAY) {
-      const covered = t >= dayStart(start,) && t <= dayStart(end,);
+    for (const candidate of eachDay(periodStart, periodLastDay,)) {
+      const covered = temporal.PlainDate.compare(candidate, start,) >= 0 &&
+        temporal.PlainDate.compare(candidate, end,) <= 0;
       if (ctx.timebasis === "duration") {
         den++;
         if (covered) num++;
-      } else {
-        const working = ctx.isWorkingCalendarDay(dayFromDate(t,),);
-        if (working) {
-          den++;
-          if (covered && !inLeaves(t, ctx.leaves,)) num++;
-        }
+      } else if (ctx.isWorkingCalendarDay(candidate,)) {
+        den++;
+        if (covered && !inLeaves(candidate, ctx.leaves,)) num++;
       }
     }
     if (den > 0) total += (amount * num) / den;
@@ -233,8 +227,8 @@ function perPeriodFormula(
 export function perPeriod(
   modifier: PeriodModifier,
   amount: number,
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   ctx: DistributionContext,
 ): number {
   switch (modifier) {
@@ -254,8 +248,8 @@ export function perPeriod(
         start,
         end,
         ctx,
-        (ms,) => weekStartMs(ms, ctx.weekStartsMonday,),
-        (p,) => p + 6 * MS_DAY,
+        (day,) => weekStart(day, ctx.weekStartsMonday,),
+        (day,) => day.add({ days: 6, },),
       );
     case "permonth":
       return perPeriodFormula(
@@ -263,8 +257,8 @@ export function perPeriod(
         start,
         end,
         ctx,
-        monthStartMs,
-        monthEndMs,
+        monthStart,
+        monthEnd,
       );
   }
 }
@@ -276,16 +270,15 @@ export function perPeriod(
  */
 export function distributeDays(
   total: number,
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   ctx: DistributionContext,
 ): number[] {
-  const days: number[] = [];
-  for (const ms of eachDay(start, end,)) {
+  const days: PlainDate[] = [];
+  for (const day of eachDay(start, end,)) {
     const eligible = ctx.timebasis === "duration" ||
-      (ctx.isWorkingCalendarDay(dayFromDate(ms,),) &&
-        !inLeaves(ms, ctx.leaves,));
-    if (eligible) days.push(ms,);
+      (ctx.isWorkingCalendarDay(day,) && !inLeaves(day, ctx.leaves,));
+    if (eligible) days.push(day,);
   }
   if (days.length === 0) return [];
   const per = total / days.length;
@@ -307,16 +300,15 @@ export function distributeDays(
 export function distributeFractions(
   total: number,
   fractions: number[],
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   ctx: DistributionContext,
 ): number[] {
-  const eligible: number[] = [];
-  for (const ms of eachDay(start, end,)) {
+  const eligible: PlainDate[] = [];
+  for (const day of eachDay(start, end,)) {
     const ok = ctx.timebasis === "duration" ||
-      (ctx.isWorkingCalendarDay(dayFromDate(ms,),) &&
-        !inLeaves(ms, ctx.leaves,));
-    if (ok) eligible.push(ms,);
+      (ctx.isWorkingCalendarDay(day,) && !inLeaves(day, ctx.leaves,));
+    if (ok) eligible.push(day,);
   }
   const n = fractions.length;
   if (eligible.length === 0 || n === 0) return [];

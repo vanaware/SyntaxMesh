@@ -5,7 +5,11 @@ import { ShiftAssignment, } from "../../src/scheduling/shift-assignments.ts";
 import { Shift, } from "../../src/model/shift.ts";
 import { WorkingHours, } from "../../src/calendar/working-hours.ts";
 import { TimeInterval, } from "../../src/time/time-interval.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
+import {
+  instantToZonedDateTime,
+  temporal,
+  type ZonedDateTime,
+} from "../../src/time/temporal.ts";
 import { createTestProject, } from "../fixtures/create-test-project.ts";
 import { Project, } from "../../src/model/project.ts";
 
@@ -46,18 +50,33 @@ function setupShiftAssignments(project?: Project,): ShiftAssignments {
   const p = project ?? createTestProject(1,);
 
   // Setup project attributes as in the Ruby script
-  p.set("start", TjTime.fromDate(new Date("2026-01-01T00:00:00Z",),),);
-  p.set("end", TjTime.fromDate(new Date("2026-01-08T00:00:00Z",),),);
+  p.set(
+    "start",
+    instantToZonedDateTime(
+      temporal.Instant.from("2026-01-01T00:00:00Z",),
+      "UTC",
+    ),
+  );
+  p.set(
+    "end",
+    instantToZonedDateTime(
+      temporal.Instant.from("2026-01-08T00:00:00Z",),
+      "UTC",
+    ),
+  );
   p.set("scheduleGranularity", 3600,);
 
   // Create shift with working hours Monday 9-17
   const shift = new Shift(p, "shift1", "Shift 1", null,);
   const wh = new WorkingHours(
     3600,
-    p.get("start",) as Date,
-    p.get("end",) as Date,
+    (p.get("start",) as ZonedDateTime).toInstant(),
+    (p.get("end",) as ZonedDateTime).toInstant(),
   );
-  wh.setWorkingHours(1, [[9 * 3600, 17 * 3600,],],);
+  wh.setWorkingHours(1, [[
+    temporal.PlainTime.from("09:00",),
+    temporal.PlainTime.from("17:00",),
+  ],],);
   shift.setForScenario("workinghours", wh, 0,);
 
   // Create ShiftAssignments with 2 assignments
@@ -66,8 +85,8 @@ function setupShiftAssignments(project?: Project,): ShiftAssignments {
 
   // Assignment 1: Monday 9-17 (index 9)
   const interval1 = new TimeInterval(
-    TjTime.fromDate(new Date("2026-01-05T09:00:00Z",),),
-    TjTime.fromDate(new Date("2026-01-05T17:00:00Z",),),
+    temporal.Instant.from("2026-01-05T09:00:00Z",),
+    temporal.Instant.from("2026-01-05T17:00:00Z",),
   );
   assignments.addAssignment(
     new ShiftAssignment(shift.scenarioData(0,), interval1,),
@@ -75,8 +94,8 @@ function setupShiftAssignments(project?: Project,): ShiftAssignments {
 
   // Assignment 2: Tuesday 10-18 (index 10)
   const interval2 = new TimeInterval(
-    TjTime.fromDate(new Date("2026-01-06T10:00:00Z",),),
-    TjTime.fromDate(new Date("2026-01-06T18:00:00Z",),),
+    temporal.Instant.from("2026-01-06T10:00:00Z",),
+    temporal.Instant.from("2026-01-06T18:00:00Z",),
   );
   assignments.addAssignment(
     new ShiftAssignment(shift.scenarioData(0,), interval2,),

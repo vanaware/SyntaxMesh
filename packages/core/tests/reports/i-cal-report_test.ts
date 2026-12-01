@@ -16,13 +16,13 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { ICalReport, } from "../../src/reports/i-cal-report.ts";
 import { contentFactories, } from "../../src/model/report-content.ts";
 import { ReportType, } from "../../src/model/report-type.ts";
+import { parseTjDate, type ZonedDateTime, } from "../../src/time/temporal.ts";
 
-const D = (s: string,): TjTime => TjTime.fromString(s,);
+const D = (s: string,): ZonedDateTime => parseTjDate(s, "UTC",);
 
 describe("ICalReport (14.19.2)", () => {
   let project: Project;

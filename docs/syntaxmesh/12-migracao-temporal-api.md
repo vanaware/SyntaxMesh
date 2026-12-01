@@ -1,6 +1,6 @@
 # Guia de Migração para a Temporal API
 
-> **Status:** Proposta histórica incorporada à Fase 25 (2026-11-28)  
+> **Status:** Proposta histórica incorporada e entregue pela Fase 25 (concluída em 2026-11-30)  
 > **Plano canônico:** [`fase-25-temporal-api.md`](fases/fase-25-temporal-api.md)  
 > **Tarefas executáveis:** [`fase-25-temporal-api-tarefas.md`](fases/fase-25-temporal-api-tarefas.md)  
 > **Pré-requisito:** Deno >= 2.7 (o projeto usa 2.9.8, portanto a API é nativa e estável)[reference:1].  

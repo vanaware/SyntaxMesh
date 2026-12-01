@@ -24,9 +24,43 @@ import type { FileStore, } from "../../interfaces/file-store.ts";
 import { MessageHandlerInstance, } from "../../message-handler.ts";
 import { TjRuntimeError, } from "../../model/errors.ts";
 import type { Project, } from "../../model/project.ts";
-import { TjTime, } from "../../time/tj-time.ts";
+import {
+  type Instant,
+  instantToZonedDateTime,
+  temporal,
+  zonedToStr,
+} from "../../time/temporal.ts";
 import { SheetHandlerBase, } from "../sheet-handler-base.ts";
 import { localDate, } from "../sheet-sender.ts";
+
+/** Milliseconds in a day (UTC has no DST, so day arithmetic is exact). */
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Next occurrence of a weekday strictly after the instant's UTC calendar day,
+ * rendered as `YYYY-MM-DD` in UTC.
+ *
+ * Canonical replacement for `LegacyTime#nextDayOfWeek(dow).toString()`: the legacy
+ * path resolved "today" and the weekday in the host `currentTimeZone`, so the
+ * result drifted with the machine timezone (Phase 25). Here everything is UTC.
+ *
+ * @param instant Reference instant (`dow` is searched strictly after its day).
+ * @param dow Target weekday, 0 = Sunday .. 6 = Saturday (JS/Ruby convention).
+ * @returns The resolved date as `YYYY-MM-DD`.
+ */
+export function nextDayOfWeek(instant: Instant, dow: number,): string {
+  // Today's UTC epoch day; `Math.floor` is correct for pre-epoch instants too.
+  const today = Math.floor(instant.epochMilliseconds / MS_PER_DAY,);
+  // 1970-01-01 (epoch day 0) was a Thursday → weekday 4 (0 = Sunday).
+  const weekdayOf = (day: number,): number => (4 + (((day % 7) + 7) % 7)) % 7;
+  let target = today + 1; // strictly after today (Ruby always returned ≥ tomorrow)
+  target += (((dow - weekdayOf(target,)) % 7) + 7) % 7;
+  const zdt = instantToZonedDateTime(
+    temporal.Instant.fromEpochMilliseconds(target * MS_PER_DAY + 43_200_000,),
+    "UTC",
+  );
+  return zonedToStr(zdt, "%Y-%m-%d",);
+}
 
 /** Success exit code (Ruby `appMain` → 0). */
 export const SHEET_APP_EXIT_OK = 0;
@@ -62,7 +96,7 @@ export interface SheetAppOptions {
    */
   endDate?: string | number | null;
   /** Injectable clock: keeps `date` deterministic in tests. */
-  now?: (() => Date) | null;
+  now?: (() => Instant) | null;
 }
 
 /**
@@ -91,7 +125,7 @@ export interface SheetAppContext {
  */
 export function parseEndDate(
   value: string | number,
-  now: Date = new Date(),
+  now: Instant = temporal.Now.instant(),
 ): string {
   if (typeof value === "string") {
     const ymd = /([0-9]{4})-([0-9]{2})-([0-9]{2})/u.exec(value,);
@@ -107,7 +141,7 @@ export function parseEndDate(
     ? value
     : Number.parseInt(value, 10,);
   const dayOfWeek = Number.isNaN(parsed,) ? 0 : ((parsed % 7) + 7) % 7;
-  return TjTime.fromDate(now,).nextDayOfWeek(dayOfWeek,).toString();
+  return nextDayOfWeek(now, dayOfWeek,);
 }
 
 /**
@@ -133,8 +167,8 @@ export abstract class SheetAppBase {
   /** End of the reporting period as `YYYY-MM-DD` (Ruby `@date`). */
   date: string;
 
-  /** Injectable clock (Ruby `TjTime.new`). */
-  protected readonly now: () => Date;
+  /** Injectable clock (Ruby `LegacyTime.new`). */
+  protected readonly now: () => Instant;
 
   /**
    * Creates the app.
@@ -152,9 +186,9 @@ export abstract class SheetAppBase {
     this.workingDir = options.workingDir ?? null;
     this.dryRun = options.dryRun ?? false;
     this.config = options.config ?? null;
-    this.now = options.now ?? (() => new Date());
+    this.now = options.now ?? (() => temporal.Now.instant());
 
-    // Ruby: each app sets `@date = TjTime.new.nextDayOfWeek(<dow>)` in the
+    // Ruby: each app sets `@date = LegacyTime.new.nextDayOfWeek(<dow>)` in the
     // constructor, and `-e/--enddate` overrides it afterwards.
     this.date = options.endDate === undefined || options.endDate === null
       ? this.defaultDate(defaultDayOfWeek,)
@@ -200,7 +234,7 @@ export abstract class SheetAppBase {
    * @returns The resolved date as `YYYY-MM-DD`.
    */
   defaultDate(dayOfWeek: number,): string {
-    return TjTime.fromDate(this.now(),).nextDayOfWeek(dayOfWeek,).toString();
+    return nextDayOfWeek(this.now(), dayOfWeek,);
   }
 
   /**

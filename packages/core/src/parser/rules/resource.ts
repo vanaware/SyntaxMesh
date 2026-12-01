@@ -15,6 +15,10 @@ import { Leave, LeaveAllowance, LeaveList, } from "../../model/leave.ts";
 import { Booking, } from "../../scheduling/booking.ts";
 import { ScoreboardInterval, } from "../../time/scoreboard-interval.ts";
 import { AttributeOverwrite, } from "../../model/errors.ts";
+import {
+  instantToZonedDateTime,
+  type ZonedDateTime,
+} from "../../time/temporal.ts";
 import type { ProjectFileParser, } from "../project-file-parser.ts";
 import { rule, } from "./helpers.ts";
 
@@ -490,9 +494,13 @@ export function registerResourceRules(p: ProjectFileParser,): void {
     p.pattern(
       ["_annual", "!valDate", "!optionalMinus", "!nonZeroWorkingDuration",],
       function (this: ProjectFileParser,): unknown {
+        const date = instantToZonedDateTime(
+          (this.val[1] as ZonedDateTime).toInstant(),
+          this.project?.timezone ?? "UTC",
+        ).toPlainDate();
         return new LeaveAllowance(
           "annual",
-          this.val[1] as never,
+          date,
           (this.val[2] ? -1 : 1) * (this.val[3] as number),
         );
       },

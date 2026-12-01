@@ -1,29 +1,14 @@
-/**
- * Time zone currently used to render dates — the `timezone` attribute of the
- * project, or `"UTC"` until it is set.
- */
-export let currentTimeZone: string = "UTC";
+import { type Instant, temporal, validateTimeZone, } from "./temporal.ts";
+import { compat, } from "../compat.ts";
 
 /**
- * Sets the current time zone.
+ * Shared `Intl.DateTimeFormat` instances for timezone abbreviations, keyed by
+ * profile and zone.
  *
- * @param zone Time zone string to set.
- * @returns The previous time zone string.
- */
-export function setCurrentTimeZone(zone: string,): string {
-  const old = currentTimeZone;
-  currentTimeZone = zone;
-  return old;
-}
-
-/**
- * Shared `Intl.DateTimeFormat` instances, keyed by profile and zone.
- *
- * Constructing a formatter costs tens of microseconds, and the scheduler
- * and the working-hours scoreboards request the same handful of profiles
- * thousands of times per project. Instances are immutable and resolve the
- * offset per formatted date, so reuse never freezes a DST offset. The map
- * is bounded (FIFO eviction) because zone names come from user input; only
+ * Constructing a formatter costs tens of microseconds, and repeated report and
+ * formatting requests use the same zones. Instances are immutable and resolve
+ * the name per formatted date, so reuse never freezes a DST abbreviation. The
+ * map is bounded (FIFO eviction) because zone names come from user input; only
  * successfully constructed formatters are cached.
  */
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -55,8 +40,7 @@ function sharedFormatter(
  */
 export function isValidTimeZone(zone: string,): boolean {
   try {
-    // Creating a formatter for the zone is the validation itself.
-    sharedFormatter("validate", zone, {},);
+    validateTimeZone(zone,);
     return true;
   } catch {
     return false;
@@ -64,35 +48,44 @@ export function isValidTimeZone(zone: string,): boolean {
 }
 
 /**
+ * TJP-facing time-zone validator (canonical replacement for the legacy
+ * `LegacyTime.checkTimeZone`). A bare `"UTC"` is always accepted; a name without a
+ * region separator is rejected (fixed offsets are not project time zones);
+ * anything else is validated against the runtime IANA database. Never touches
+ * any process-global state.
+ *
+ * @param zone Time-zone string to validate.
+ * @returns `true` when the zone is accepted by the TJP `timezone`/`validTimeZone`
+ * grammar.
+ */
+export function checkTjTimeZone(zone: string,): boolean {
+  if (zone === "UTC") return true;
+  if (!zone.includes("/",)) return false;
+  return isValidTimeZone(zone,);
+}
+
+function toInstant(value: Instant | number,): Instant {
+  return typeof value === "number"
+    ? temporal.Instant.fromEpochMilliseconds(value * 1000,)
+    : value;
+}
+
+/**
  * Offset of a time zone for a given instant.
  *
- * @param epochSecs Instant, in epoch seconds (UTC).
+ * @param instant Absolute instant. Epoch seconds remain accepted only by the
+ * temporary legacy `LegacyTime` adapter.
  * @param timeZone Time zone string (e.g. `'America/Sao_Paulo'`).
  * @returns The offset in seconds.
  */
-export function getOffsetSeconds(epochSecs: number, timeZone: string,): number {
-  // Fast path UTC (26.14): offset sempre 0, sem passar pelo ICU. O scheduler
-  // pede o offset milhões de vezes por projeto; `formatToParts` dominava o
-  // profile de booking (~25% do tempo). Resultado idêntico ao caminho Intl.
+export function getOffsetSeconds(
+  instant: Instant | number,
+  timeZone: string,
+): number {
   if (timeZone === "UTC") return 0;
   try {
-    const date = new Date(epochSecs * 1000,);
-    // `shortOffset` yields "GMT-03:00" instead of the "BRT" abbreviation.
-    const formatter = sharedFormatter("offset", timeZone, {
-      timeZoneName: "shortOffset",
-    },);
-    const parts = formatter.formatToParts(date,);
-    const offsetPart = parts.find((part,) => part.type === "timeZoneName");
-    if (!offsetPart) return 0;
-
-    // Extracts the offset from the name ("GMT-03:00" or "GMT-3" → -10800).
-    const match = offsetPart.value.match(/GMT?([+-])(\d{1,2})(?::(\d{2}))?/,);
-    if (!match) return 0;
-
-    const sign = match[1] === "-" ? -1 : 1;
-    const hours = parseInt(match[2] ?? "0",);
-    const minutes = parseInt(match[3] ?? "0",);
-    return sign * (hours * 3600 + minutes * 60);
+    const zoned = toInstant(instant,).toZonedDateTimeISO(timeZone,);
+    return Number(zoned.offsetNanoseconds,) / 1_000_000_000;
   } catch {
     return 0;
   }
@@ -103,18 +96,19 @@ export function getOffsetSeconds(epochSecs: number, timeZone: string,): number {
  * without a colon.
  *
  * The colon-free form is required by the `DATE` regex of the TJ scanner
- * (`(-[-+]?\d{4})?`): with a colon, the `to_s` of a `TjTime` is not recognized
+ * (`(-[-+]?\d{4})?`): with a colon, the `to_s` of a `LegacyTime` is not recognized
  * as a `DATE` when it comes back through the parser (date macros).
  *
- * @param epochSecs Instant, in epoch seconds (UTC).
+ * @param instant Absolute instant. Epoch seconds remain accepted only by the
+ * temporary legacy `LegacyTime` adapter.
  * @param timeZone Time zone string.
  * @returns The offset as `"+0000"` or `"-0300"`.
  */
 export function formatTimezoneOffset(
-  epochSecs: number,
+  instant: Instant | number,
   timeZone: string,
 ): string {
-  const offset = getOffsetSeconds(epochSecs, timeZone,);
+  const offset = getOffsetSeconds(instant, timeZone,);
   const sign = offset < 0 ? "-" : "+";
   const abs = Math.abs(offset,);
   const hours = String(Math.floor(abs / 3600,),).padStart(2, "0",);
@@ -140,104 +134,31 @@ export interface LocalParts {
   weekday: number;
 }
 
-/** Weekday names as `Intl` renders them, indexed like JS `Date#getDay`. */
-const weekdayNames = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
-
 /**
  * Decomposes an instant into the calendar fields of a time zone.
  *
- * @param epochSecs Instant, in epoch seconds (UTC).
+ * @param instant Absolute instant. Epoch seconds remain accepted only by the
+ * temporary legacy `LegacyTime` adapter.
  * @param timeZone Time zone string.
  * @returns The local calendar fields, or all zeros when the zone is invalid.
  */
 export function getLocalParts(
-  epochSecs: number,
+  instant: Instant | number,
   timeZone: string,
 ): LocalParts {
-  // Fast path UTC (26.14): os getters nativos `getUTC*` decompõem o instante
-  // sem ICU. Matematicamente idêntico ao Intl com `timeZone: "UTC"` (sem
-  // offset/DST) e ~26× mais rápido — `getLocalParts` era ~40% do profile de
-  // booking. Equivalência verificada em 200k instantes (0 divergências).
-  if (timeZone === "UTC") {
-    const date = new Date(epochSecs * 1000,);
-    return {
-      year: date.getUTCFullYear(),
-      month: date.getUTCMonth() + 1,
-      day: date.getUTCDate(),
-      hour: date.getUTCHours(),
-      minute: date.getUTCMinutes(),
-      second: date.getUTCSeconds(),
-      weekday: date.getUTCDay(),
-    };
-  }
   try {
-    // `hourCycle: "h23"` (and **not** `hour12: false`): the Node ICU maps
-    // `hour12: false` to the `h24` cycle, where midnight is **24** —
-    // `TjTime.fromParts` rejects 24 and the CLI broke under Node/bundle. `h23`
-    // returns 0 on every runtime (Deno, Node, Bun).
-    const formatter = sharedFormatter("parts", timeZone, {
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
-      hourCycle: "h23",
-      weekday: "long",
-    },);
-
-    // `formatToParts` exposes the fields directly.
-    const parts = formatter.formatToParts(new Date(epochSecs * 1000,),);
-
-    // Collects the values from the parts.
-    const result: LocalParts = {
-      year: 0,
-      month: 0,
-      day: 0,
-      hour: 0,
-      minute: 0,
-      second: 0,
-      weekday: 0,
+    const local = toInstant(instant,)
+      .toZonedDateTimeISO(timeZone,)
+      .toPlainDateTime();
+    return {
+      year: local.year,
+      month: local.month,
+      day: local.day,
+      hour: local.hour,
+      minute: local.minute,
+      second: local.second,
+      weekday: local.dayOfWeek % 7,
     };
-
-    for (const part of parts) {
-      switch (part.type) {
-        case "year":
-          result.year = parseInt(part.value, 10,);
-          break;
-        case "month":
-          result.month = parseInt(part.value, 10,);
-          break;
-        case "day":
-          result.day = parseInt(part.value, 10,);
-          break;
-        case "hour":
-          // Belt and braces: no runtime should return 24 (see h23 above).
-          result.hour = parseInt(part.value, 10,) % 24;
-          break;
-        case "minute":
-          result.minute = parseInt(part.value, 10,);
-          break;
-        case "second":
-          result.second = parseInt(part.value, 10,);
-          break;
-        case "weekday": {
-          const idx = weekdayNames.indexOf(part.value,);
-          result.weekday = idx >= 0 ? idx : 0;
-          break;
-        }
-      }
-    }
-
-    return result;
   } catch {
     return {
       year: 0,
@@ -255,19 +176,53 @@ export function getLocalParts(
  * Short time zone abbreviation of an instant (e.g. `"UTC"`, `"EST"`), as
  * rendered for `strftime("%Z")`.
  *
- * @param epochSecs Instant, in epoch seconds (UTC).
+ * @param instant Absolute instant. Epoch seconds remain accepted only by the
+ * temporary legacy `LegacyTime` adapter.
  * @param timeZone Time zone string.
  * @returns The abbreviation, or the zone name when ICU yields none.
  * @throws RangeError When the zone is invalid — same contract as the
- * previous inline formatter in `TjTime.strftime`.
+ * previous inline formatter in `LegacyTime.strftime`.
  */
-export function getTimeZoneAbbr(epochSecs: number, timeZone: string,): string {
-  // Fast path UTC (26.14): o ICU renderiza "UTC" para o fuso UTC; devolvemos
-  // direto sem `formatToParts` (~13% do profile de booking).
+export function getTimeZoneAbbr(
+  instant: Instant | number,
+  timeZone: string,
+): string {
   if (timeZone === "UTC") return "UTC";
+  const value = toInstant(instant,);
   const formatter = sharedFormatter("abbr", timeZone, {
     timeZoneName: "short",
   },);
-  const parts = formatter.formatToParts(new Date(epochSecs * 1000,),);
+  const parts = formatter.formatToParts(value.epochMilliseconds,);
   return parts.find((p,) => p.type === "timeZoneName")?.value || timeZone;
+}
+
+/**
+ * Formats an instant with the legacy default `to_s` shape in deterministic UTC.
+ *
+ * This compatibility formatter is independent of the temporary global timezone.
+ * It preserves the Ruby-compatibility and corrected default formats until report
+ * boundaries receive their explicit timezone context.
+ *
+ * Fase 25.8 RULING: the `keepRubyBugs` branch is the TaskJuggler-native date
+ * form consumed by `TimeInterval#to_s` / `ScoreboardInterval#to_s` and the
+ * golden report columns; it is a serialization contract, not a retired-method
+ * quirk, so it stays after the `TjTime` cutover.
+ *
+ * @param instant Absolute instant to format.
+ * @returns The UTC compatibility representation.
+ */
+export function formatInstantUtcCompatibility(instant: Instant,): string {
+  const local = instant.toZonedDateTimeISO("UTC",).toPlainDateTime();
+  const date = `${String(local.year,).padStart(4, "0",)}-${
+    String(local.month,).padStart(2, "0",)
+  }-${String(local.day,).padStart(2, "0",)}`;
+  const hour = String(local.hour,).padStart(2, "0",);
+  const minute = String(local.minute,).padStart(2, "0",);
+  const second = String(local.second,).padStart(2, "0",);
+
+  if (compat.keepRubyBugs) {
+    const seconds = local.second === 0 ? "" : `:${second}`;
+    return `${date}-${hour}:${minute}${seconds}-+0000`;
+  }
+  return `${date} ${hour}:${minute}:${second} +0000`;
 }

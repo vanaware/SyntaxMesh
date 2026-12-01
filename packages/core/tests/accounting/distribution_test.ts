@@ -16,19 +16,23 @@ import {
   perPeriod,
 } from "../../src/accounting/distribution.ts";
 
+import { type PlainDate, temporal, } from "../../src/time/temporal.ts";
+
 /** Dias úteis de calendário = seg–sex (workinghours mon - fri). */
-const monFri = (d: Date,): boolean => {
-  const w = d.getUTCDay();
+const monFri = (d: PlainDate,): boolean => {
+  const w = d.dayOfWeek;
   return w >= 1 && w <= 5;
 };
 
-const utc = (y: number, m: number, d: number,): Date =>
-  new Date(Date.UTC(y, m - 1, d,),);
+const utc = (y: number, m: number, d: number,): PlainDate =>
+  temporal.PlainDate.from(
+    `${y}-${String(m,).padStart(2, "0",)}-${String(d,).padStart(2, "0",)}`,
+  );
 
-/** leaves como intervalo fechado [start, end] em UTC. */
+/** leaves como intervalo fechado [start, end]. */
 function leaves(
-  ...ranges: Array<[Date, Date,]>
-): Array<{ start: Date; end: Date }> {
+  ...ranges: Array<[PlainDate, PlainDate,]>
+): Array<{ start: PlainDate; end: PlainDate }> {
   return ranges.map(([start, end,],) => ({ start, end, }));
 }
 
@@ -175,8 +179,8 @@ describe("perweek length — semanas com feriado (C2.7, exemplo §4.5)", () => {
 /** Valor de uma única semana wholly dentro da tarefa (helper de teste). */
 function perWeekOfMonth(
   amount: number,
-  start: Date,
-  end: Date,
+  start: PlainDate,
+  end: PlainDate,
   c: DistributionContext,
 ): number {
   return perPeriod("perweek", amount, start, end, c,);

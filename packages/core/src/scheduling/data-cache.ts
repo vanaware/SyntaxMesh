@@ -12,6 +12,9 @@
  *
  * @see {@link https://docs.taskjuggler.org/en/latest/scheduler.html#data-cache}
  */
+import { temporal, } from "../time/temporal.ts";
+
+/** Shared bounded cache for expensive TaskJuggler computations. */
 export class DataCache {
   private static _instance: DataCache;
 
@@ -145,7 +148,7 @@ Hit Rate: ${this.hits * 100.0 / (this.hits + this.misses)}%`;
   }
 
   /**
-   * Serialises the cache arguments, falling back to strings for bigints.
+   * Serialises the cache arguments, preserving bigint and Temporal type identity.
    *
    * @param args Arguments that identify the entry.
    * @returns The canonical JSON key.
@@ -153,7 +156,28 @@ Hit Rate: ${this.hits * 100.0 / (this.hits + this.misses)}%`;
   private argsToJson(args: unknown[],): string {
     return JSON.stringify(
       args,
-      (_key, value,) => typeof value === "bigint" ? value.toString() : value,
+      function (this: Record<string, unknown>, key: string, value: unknown,) {
+        const original = this[key];
+        if (original instanceof temporal.Instant) {
+          return { $temporal: "Instant", value: original.toString(), };
+        }
+        if (original instanceof temporal.PlainDate) {
+          return { $temporal: "PlainDate", value: original.toString(), };
+        }
+        if (original instanceof temporal.PlainTime) {
+          return { $temporal: "PlainTime", value: original.toString(), };
+        }
+        if (original instanceof temporal.PlainDateTime) {
+          return { $temporal: "PlainDateTime", value: original.toString(), };
+        }
+        if (original instanceof temporal.ZonedDateTime) {
+          return { $temporal: "ZonedDateTime", value: original.toString(), };
+        }
+        if (original instanceof temporal.Duration) {
+          return { $temporal: "Duration", value: original.toString(), };
+        }
+        return typeof value === "bigint" ? value.toString() : value;
+      },
     );
   }
 

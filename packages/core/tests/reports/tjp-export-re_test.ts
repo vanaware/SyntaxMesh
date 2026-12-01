@@ -14,9 +14,9 @@ import type { Project, } from "../../src/model/project.ts";
 import { Report, } from "../../src/model/report.ts";
 import { Task, } from "../../src/model/task.ts";
 import { Resource, } from "../../src/model/resource.ts";
-import { TjTime, } from "../../src/time/tj-time.ts";
 import { ReportContext, } from "../../src/reports/report-context.ts";
 import { TjpExportRE, } from "../../src/reports/tjp-export-re.ts";
+import { parseTjDate, } from "../../src/time/temporal.ts";
 
 describe("TjpExportRE (14.18.2)", () => {
   let project: Project;
@@ -25,8 +25,8 @@ describe("TjpExportRE (14.18.2)", () => {
   beforeEach(() => {
     project = createTestProject(1,);
     report = new Report(project, "tj", "export.tji", null,);
-    report.set("start", TjTime.fromString("2026-01-01",),);
-    report.set("end", TjTime.fromString("2026-12-31",),);
+    report.set("start", parseTjDate("2026-01-01", "UTC",),);
+    report.set("end", parseTjDate("2026-12-31", "UTC",),);
     report.set("scenarios", [0,],);
     report.set("sortResources", [],);
     report.set("sortTasks", [],);
