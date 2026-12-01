@@ -301,6 +301,21 @@ describe("WorkingHours", () => {
       ],);
       assertEquals(wh.weeklyWorkingHours(), 39,);
     });
+
+    it("reflects setWorkingHours changes after a cached read", () => {
+      // Guards the weeklyWorkingHours() memoization: a first read populates the
+      // cache; a subsequent mutation must invalidate it so the next read is
+      // recomputed, not stale.
+      const wh = new WorkingHours(300, START, END,);
+      assertEquals(wh.weeklyWorkingHours(), 40,); // prime the cache
+      wh.setWorkingHours(1, [],); // drop Monday's 8h
+      assertEquals(wh.weeklyWorkingHours(), 32,);
+      wh.setWorkingHours(
+        6,
+        [[plainTime("10:00",), plainTime("11:00",),],],
+      ); // add 1h on Sunday
+      assertEquals(wh.weeklyWorkingHours(), 33,);
+    });
   });
 
   describe("to_s", () => {

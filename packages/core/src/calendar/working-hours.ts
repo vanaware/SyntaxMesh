@@ -46,6 +46,14 @@ export class WorkingHours {
   private _timezone: string | null;
   /** Cached on-shift scoreboard, or `null` when it must be regenerated. */
   scoreboard: Scoreboard<boolean> | null;
+  /**
+   * Cached `weeklyWorkingHours()` result, or `null` when it must be recomputed.
+   *
+   * Reports and query scaling call `weeklyWorkingDays()` (→ this method) once
+   * per rendered row; the sum only depends on `days`, so it is memoized and
+   * invalidated in `setWorkingHours`, the single runtime mutator of `days`.
+   */
+  #weeklyHoursCache: number | null = null;
 
   /**
    * Time zone used to resolve weekdays.
@@ -165,6 +173,7 @@ export class WorkingHours {
   ): void {
     // Changing working hours requires scoreboard regeneration
     this.scoreboard = null;
+    this.#weeklyHoursCache = null;
 
     if (dayOfWeek < 0 || dayOfWeek > 6) {
       throw new TjArgumentError(`dayOfWeek out of range: ${dayOfWeek}`,);
@@ -240,13 +249,18 @@ export class WorkingHours {
    * @returns The total number of working hours per week.
    */
   weeklyWorkingHours(): number {
+    if (this.#weeklyHoursCache !== null) {
+      return this.#weeklyHoursCache;
+    }
     let nanoseconds = 0n;
     for (const day of this.days) {
       for (const [from, to,] of day) {
         nanoseconds += plainTimeNanoseconds(to,) - plainTimeNanoseconds(from,);
       }
     }
-    return Number(nanoseconds,) / Number(NANOSECONDS_PER_HOUR,);
+    const hours = Number(nanoseconds,) / Number(NANOSECONDS_PER_HOUR,);
+    this.#weeklyHoursCache = hours;
+    return hours;
   }
 
   /**

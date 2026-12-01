@@ -20,6 +20,27 @@ export class Scoreboard<T,> {
   /** Number of slots in the board. */
   readonly size: number;
   readonly #slotNanoseconds: bigint;
+  /**
+   * Epoch-millisecond cache of the board bounds and slot length. The scheduler
+   * converts between slot indices and dates millions of times per run; deriving
+   * each date through `Instant.add({ seconds })` (Duration allocation) and each
+   * index through `BigInt` nanosecond division measurably dominated the
+   * post-Temporal schedule benchmark. Because a scoreboard spans whole-second
+   * `Instant`s (TJP dates and `now` never carry sub-millisecond precision) and
+   * `resolution` is a positive integer, the millisecond arithmetic below is
+   * exact and equivalent to the nanosecond form.
+   */
+  readonly #startMs: number;
+  readonly #endMs: number;
+  readonly #slotMs: number;
+  /**
+   * True when both board bounds land on whole milliseconds. Every real board is
+   * built from TJP dates and `now`, which never carry sub-millisecond
+   * nanoseconds, so the millisecond fast path below is exact. When a board does
+   * carry sub-millisecond precision the exact `add`/`compare`/`BigInt` path is
+   * used instead, preserving the nanosecond contract.
+   */
+  readonly #wholeMs: boolean;
   private sb: T[];
 
   /**
@@ -64,6 +85,11 @@ export class Scoreboard<T,> {
     this.endDate = endDate;
     this.resolution = resolution;
     this.#slotNanoseconds = BigInt(resolution,) * 1_000_000_000n;
+    this.#startMs = startDate.epochMilliseconds;
+    this.#endMs = endDate.epochMilliseconds;
+    this.#slotMs = resolution * 1000;
+    this.#wholeMs = (startDate.epochNanoseconds % 1_000_000n === 0n) &&
+      (endDate.epochNanoseconds % 1_000_000n === 0n);
     const spanNanoseconds = endDate.epochNanoseconds -
       startDate.epochNanoseconds;
     this.size = Number(
@@ -106,6 +132,11 @@ export class Scoreboard<T,> {
         );
       }
     }
+    if (this.#wholeMs) {
+      return temporal.Instant.fromEpochMilliseconds(
+        this.#startMs + idx * this.#slotMs,
+      );
+    }
     return this.startDate.add({ seconds: idx * this.resolution, },);
   }
 
@@ -124,6 +155,21 @@ export class Scoreboard<T,> {
         `date must be an Instant, not a ${typeof date}`,
       );
     }
+    if (this.#wholeMs) {
+      const dateMs = date.epochMilliseconds;
+      const beforeStart = dateMs < this.#startMs;
+      const afterEnd = dateMs > this.#endMs;
+      if (forceIntoProject) {
+        if (beforeStart) return 0;
+        if (afterEnd) return this.size - 1;
+      } else if (beforeStart || afterEnd) {
+        throw new TjArgumentError(
+          `Date ${date.toString()} is out of project time range (${this.startDate.toString()} - ${this.endDate.toString()})`,
+        );
+      }
+      return Math.floor((dateMs - this.#startMs) / this.#slotMs,);
+    }
+
     const beforeStart = temporal.Instant.compare(date, this.startDate,) < 0;
     const afterEnd = temporal.Instant.compare(date, this.endDate,) > 0;
     if (forceIntoProject) {
