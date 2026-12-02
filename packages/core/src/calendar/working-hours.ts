@@ -5,6 +5,8 @@ import { type Instant, type PlainTime, temporal, } from "../time/temporal.ts";
 
 const NANOSECONDS_PER_SECOND = 1_000_000_000n;
 const NANOSECONDS_PER_HOUR = 3_600n * NANOSECONDS_PER_SECOND;
+const NANOSECONDS_PER_MILLISECOND = 1_000_000n;
+const MS_PER_DAY = 86_400_000;
 const END_OF_DAY = temporal.PlainTime.from("23:59:59.999999999",);
 
 function isEndOfDay(time: PlainTime,): boolean {
@@ -339,10 +341,58 @@ export class WorkingHours {
   }
 
   /**
+   * Prepares integer-arithmetic inputs for the on-shift fast path, or returns
+   * `null` when the exact Temporal path must be used.
+   *
+   * The fast path is valid only for a UTC board (time zone `null`/`"UTC"`) whose
+   * start lands on a whole millisecond. There every slot instant is a whole
+   * number of milliseconds (`start + idx * slotDuration`), so its weekday and
+   * time-of-day derive exactly from epoch-millisecond arithmetic and reproduce
+   * `toZonedDateTimeISO("UTC")` field-for-field with zero Temporal allocation
+   * per slot. Named zones (a DST shift moves the local day) and sub-millisecond
+   * grids fall back to the Temporal loop so behaviour stays byte-identical.
+   *
+   * @param tz Effective IANA zone, already defaulted to `"UTC"` when unset.
+   * @returns The fast-path grid inputs, or `null` to use the Temporal path.
+   */
+  private buildFastPathBounds(
+    tz: string,
+  ): {
+    startMs: number;
+    slotMs: number;
+    bounds: Array<Array<[bigint, bigint,]>>;
+  } | null {
+    if (tz !== "UTC") {
+      return null;
+    }
+    if (this.startDate.epochNanoseconds % NANOSECONDS_PER_MILLISECOND !== 0n) {
+      return null;
+    }
+    const bounds: Array<Array<[bigint, bigint,]>> = [];
+    for (let day = 0; day < 7; day++) {
+      const hours = this.days[day] || [];
+      bounds.push(
+        hours.map((iv,) => [
+          plainTimeNanoseconds(iv[0],),
+          plainTimeNanoseconds(iv[1],),
+        ]),
+      );
+    }
+    return {
+      startMs: this.startDate.epochMilliseconds,
+      slotMs: this.slotDuration * 1000,
+      bounds,
+    };
+  }
+
+  /**
    * Builds the on-shift scoreboard when it is missing.
    *
    * Weekday and second-of-day are resolved in the explicit time zone configured
-   * on this instance.
+   * on this instance. For a whole-millisecond UTC board this uses an integer
+   * epoch-millisecond fast path (`buildFastPathBounds`) instead of a
+   * `toZonedDateTimeISO` construction per slot; every other board keeps the
+   * exact Temporal path.
    */
   private initScoreboard(): void {
     if (this.scoreboard) {
@@ -350,18 +400,43 @@ export class WorkingHours {
     }
 
     const tz = this.timezone ?? "UTC";
-    try {
-      temporal.Instant.fromEpochMilliseconds(0,).toZonedDateTimeISO(tz,);
-    } catch (_error) {
-      throw new TjArgumentError(`Illegal time zone ${tz}`,);
+    const fast = this.buildFastPathBounds(tz,);
+    if (!fast) {
+      try {
+        temporal.Instant.fromEpochMilliseconds(0,).toZonedDateTimeISO(tz,);
+      } catch (_error) {
+        throw new TjArgumentError(`Illegal time zone ${tz}`,);
+      }
     }
-
     this.scoreboard = new Scoreboard<boolean>(
       this.startDate,
       this.endDate,
       this.slotDuration,
       false,
     );
+
+    if (fast) {
+      let slotIdx = 0;
+      this.scoreboard.collect!((): boolean => {
+        const epochMs = fast.startMs + slotIdx++ * fast.slotMs;
+        let msOfDay = epochMs % MS_PER_DAY;
+        if (msOfDay < 0) {
+          msOfDay += MS_PER_DAY;
+        }
+        const dayNumber = Math.floor(epochMs / MS_PER_DAY,);
+        const weekday = ((dayNumber + 4) % 7 + 7) % 7;
+        const time = BigInt(msOfDay,) * NANOSECONDS_PER_MILLISECOND;
+        let result = false;
+        for (const [from, to,] of fast.bounds[weekday] || []) {
+          if (from <= time && time < to) {
+            result = true;
+            break;
+          }
+        }
+        return result;
+      },);
+      return;
+    }
 
     let slotIdx = 0;
     this.scoreboard.collect!((slot: boolean,) => {

@@ -1221,22 +1221,37 @@ export class Project implements ProjectLike {
       2,
     );
 
-    const workinghours = this.get("workinghours",) as unknown;
+    const workinghours = this.get("workinghours",) as
+      | {
+        onShift: (arg: Instant | number,) => boolean;
+        startDate?: Instant;
+        endDate?: Instant;
+        slotDuration?: number;
+      }
+      | undefined;
 
     // Change all work time slots to nil (available) again.
-    let date = this.scoreboard.idxToDate(0,);
-    const delta = this.get("scheduleGranularity",) as number;
-    const scoreboardSize = this.scoreboardSize();
-    for (let i = 0; i < scoreboardSize; i++) {
-      if (
-        workinghours &&
-        (workinghours as { onShift?: (arg: Instant | number,) => boolean })
-          .onShift?.(date,)
-      ) {
-        this.scoreboard.set(i, null,);
-        this.scoreboardNoLeaves.set(i, null,);
+    if (workinghours) {
+      // The project board and the working-hours grid are both built from the
+      // same start/end/granularity, so when they provably align slot `i` is the
+      // same instant on both: on-shift can be read by index instead of
+      // materialising a date and re-deriving its slot on every step. The exact
+      // date path is kept whenever the grids differ.
+      const board = this.scoreboard;
+      const aligned = workinghours.startDate?.epochNanoseconds ===
+          board.startDate.epochNanoseconds &&
+        workinghours.endDate?.epochNanoseconds ===
+          board.endDate.epochNanoseconds &&
+        workinghours.slotDuration === granularity;
+      const scoreboardSize = this.scoreboardSize();
+      for (let i = 0; i < scoreboardSize; i++) {
+        if (
+          workinghours.onShift(aligned ? i : board.idxToDate(i,),)
+        ) {
+          board.set(i, null,);
+          this.scoreboardNoLeaves.set(i, null,);
+        }
       }
-      date = date.add({ seconds: delta, },);
     }
 
     // Mark all global leave slots as such
