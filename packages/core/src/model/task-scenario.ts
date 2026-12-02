@@ -182,6 +182,25 @@ export class TaskScenario extends ScenarioData {
   private _allLimits: unknown[] = [];
   private _contendedResources: Map<Task, Map<Resource, number>> = new Map();
   private _mandatories: Allocation[] = [];
+  /**
+   * Schedule-scoped cache for attributes that stay constant during a single
+   * `schedule()` run (`effort`, `length`, `duration`, `projectionmode`,
+   * `allocate`). The parser assigns them before scheduling and the slot loop
+   * only reads them (audited: no writer runs mid-schedule), yet `bookResource`
+   * re-reads `effort` inside a per-resource loop, so the scheduler was issuing
+   * millions of identical `a()` lookups (T1: 4.37M per 100-task schedule, 99.8%
+   * invariant). Populated fresh at the start of `schedule()`; the accessors
+   * fall through to a live `a()` read when there is no active run (direct
+   * `scheduleSlot()`/`bookResource()` calls), so behaviour is identical outside
+   * the loop. Fase-25 perf follow-on (T2).
+   */
+  private _scheduleCache: {
+    effort?: number;
+    length?: number;
+    duration?: number;
+    projectionmode?: boolean;
+    allocate?: Allocation[];
+  } | null = null;
   private _competitors: Task[] = [];
   private _deadEndFlags: boolean[] = [false, false, false, false,];
   private _criticalness: number = 0.0;
@@ -2131,6 +2150,55 @@ export class TaskScenario extends ScenarioData {
   }
 
   /**
+   * Reads the invariant `effort` attribute through the schedule-scoped cache
+   * (see `_scheduleCache`), falling back to a live `a()` read outside a run.
+   */
+  private cachedEffort(): number {
+    const c = this._scheduleCache;
+    if (!c) return this.a("effort",) as number;
+    if (c.effort === undefined) c.effort = this.a("effort",) as number;
+    return c.effort;
+  }
+
+  /** Cache-scoped read of the invariant `length` attribute (see `cachedEffort`). */
+  private cachedLength(): number {
+    const c = this._scheduleCache;
+    if (!c) return this.a("length",) as number;
+    if (c.length === undefined) c.length = this.a("length",) as number;
+    return c.length;
+  }
+
+  /** Cache-scoped read of the invariant `duration` attribute (see `cachedEffort`). */
+  private cachedDuration(): number {
+    const c = this._scheduleCache;
+    if (!c) return this.a("duration",) as number;
+    if (c.duration === undefined) c.duration = this.a("duration",) as number;
+    return c.duration;
+  }
+
+  /** Cache-scoped read of the invariant `projectionmode` flag (see `cachedEffort`). */
+  private cachedProjectionmode(): boolean {
+    const c = this._scheduleCache;
+    if (!c) return this.a("projectionmode",) as boolean;
+    if (c.projectionmode === undefined) {
+      c.projectionmode = this.a("projectionmode",) as boolean;
+    }
+    return c.projectionmode;
+  }
+
+  /**
+   * Cache-scoped read of the invariant `allocate` attribute (see `cachedEffort`).
+   * Returns the same `Allocation[]` reference as a live `a("allocate")` so the
+   * per-slot candidate/lock mutations stay visible.
+   */
+  private cachedAllocate(): Allocation[] {
+    const c = this._scheduleCache;
+    if (!c) return this.a("allocate",) as Allocation[];
+    if (!c.allocate) c.allocate = this.a("allocate",) as Allocation[];
+    return c.allocate;
+  }
+
+  /**
    * Core scheduling algorithm entry point. Schedules the task to completion.
    * Returns true if a start or end date has been determined and other tasks
    * may be ready for scheduling now.
@@ -2138,6 +2206,12 @@ export class TaskScenario extends ScenarioData {
   schedule(): boolean {
     // Check if the task has already been scheduled e.g. by propagateDate()
     if (this._scheduled) return true;
+
+    // Fase-25 perf T2: start a fresh schedule-scoped attribute cache. The
+    // invariant reads (`effort`/`length`/`duration`/`projectionmode`/`allocate`)
+    // happen millions of times per schedule inside the slot loop; memoising
+    // them here removes that traffic without changing scheduling semantics.
+    this._scheduleCache = {};
 
     // RUBY-COMPAT-FIX: `prepareScheduling` runs **once** per scenario, in
     // `Project#prepareScenario` (Project.rb:1096) — `TaskScenario#schedule`
@@ -2151,8 +2225,8 @@ export class TaskScenario extends ScenarioData {
         const project = this.project();
         const start = this.scenarioDate("start",)!;
         const now = instantToZonedDateTime(project.now, project.timezone,);
-        const projectionmode = this.a("projectionmode",) as boolean;
-        const allocate = this.a("allocate",) as Allocation[];
+        const projectionmode = this.cachedProjectionmode();
+        const allocate = this.cachedAllocate();
 
         this._currentSlotIdx = project.dateToIdx(
           projectionmode &&
@@ -2206,7 +2280,7 @@ export class TaskScenario extends ScenarioData {
     switch (this.durationType()) {
       case "effortTask":
         this.bookResources();
-        if (this.doneEffort() >= (this.a("effort",) as number)) {
+        if (this.doneEffort() >= this.cachedEffort()) {
           if (this.forward()) {
             this.propagateDate(
               this.project().idxToDate((this.currentSlotIdx() as number) + 1,),
@@ -2229,7 +2303,7 @@ export class TaskScenario extends ScenarioData {
         if (this.onShift(this.currentSlotIdx() as number,)) {
           this._doneLength += 1;
         }
-        if (this._doneLength >= (this.a("length",) as number)) {
+        if (this._doneLength >= this.cachedLength()) {
           if (this.forward()) {
             this.propagateDate(
               this.project().idxToDate((this.currentSlotIdx() as number) + 1,),
@@ -2250,7 +2324,7 @@ export class TaskScenario extends ScenarioData {
       case "durationTask":
         this.bookResources();
         this._doneDuration += 1;
-        if (this._doneDuration >= (this.a("duration",) as number)) {
+        if (this._doneDuration >= this.cachedDuration()) {
           if (this.forward()) {
             this.propagateDate(
               this.project().idxToDate((this.currentSlotIdx() as number) + 1,),
@@ -2303,7 +2377,7 @@ export class TaskScenario extends ScenarioData {
   bookResources(): void {
     if (
       !this.project().anyResourceAvailable(this.currentSlotIdx() as number,) ||
-      ((this.a("projectionmode",) as boolean) &&
+      (this.cachedProjectionmode() &&
         (this._nowIdx > (this.currentSlotIdx() as number)))
     ) {
       return;
@@ -2346,7 +2420,7 @@ export class TaskScenario extends ScenarioData {
       }
     }
 
-    const allocate = this.a("allocate",) as Allocation[];
+    const allocate = this.cachedAllocate();
     for (const allocation of allocate) {
       const lockedCandidate = allocation.lockedResource;
       if (lockedCandidate) {
@@ -2419,10 +2493,10 @@ export class TaskScenario extends ScenarioData {
     for (const r of resource.allLeaves() as Resource[]) {
       const rs = r.scenarioData(this.getScenarioIdx(),) as ResourceScenario;
       if (
-        (this.a("effort",) as number) > 0 &&
+        this.cachedEffort() > 0 &&
           (rs.a("efficiency",) as number) >
             0.0 &&
-          this._doneEffort >= (this.a("effort",) as number) ||
+          this._doneEffort >= this.cachedEffort() ||
         !this.limitsOk(this.currentSlotIdx() as number, r,)
       ) {
         break;
@@ -2435,7 +2509,7 @@ export class TaskScenario extends ScenarioData {
         )
       ) {
         if (
-          (this.a("effort",) as number) > 0 && this._doneEffort === 0
+          this.cachedEffort() > 0 && this._doneEffort === 0
         ) {
           if (this.forward()) {
             this.propagateDate(
@@ -2491,7 +2565,7 @@ export class TaskScenario extends ScenarioData {
    * Rollback bookings for this task.
    */
   rollbackBookings(): void {
-    const allocate = this.a("allocate",) as Allocation[];
+    const allocate = this.cachedAllocate();
     for (const allocation of allocate) {
       const candidates = allocation.candidates;
       for (const candidate of candidates) {
@@ -2936,7 +3010,7 @@ export class TaskScenario extends ScenarioData {
    * Check whether resource limits are ok for the current slot.
    */
   limitsOk(sbIdx: number, resource?: PropertyTreeNode,): boolean {
-    const allocate = this.a("allocate",) as Allocation[];
+    const allocate = this.cachedAllocate();
     for (const allocation of allocate) {
       const candidates = allocation.candidates;
       for (const candidate of candidates) {
