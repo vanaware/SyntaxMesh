@@ -58,7 +58,11 @@
     // subprocesso do core é ruby/tj3 (não escreve coverage deno).
     "coverage:core": "deno test --no-check -P --coverage=.tmp/cov --clean --ignore=packages/core/tests/golden packages/core/tests/ tests/unit/ && deno coverage .tmp/cov --lcov --include=packages/core/src/ --output=.tmp/core.lcov",
     // 26.11 — benchmarks do motor (bench/**/*_bench.ts, seção `bench` abaixo).
-    // baseline.json é commitado; bench:compare falha com regressão > 20%.
+    // baseline.json é commitado; bench:compare falha acima do limiar efectivo de
+    // cada bench: máx(20%, noisePct). `noisePct` (meta-dado opcional por bench) é a
+    // cauda superior do ruído cross-run do avg — afrouxa só µs-benches instáveis.
+    // ATENÇÃO: bench:baseline regrava o JSON do `deno bench` e NÃO emite noisePct;
+    // rebaselinhar exige re-adicionar o campo aos benches µs ruidosos (richtext_*).
     "bench:run": "deno bench --no-check -A",
     "bench:baseline": "deno bench --no-check -A --json > bench/baseline.json",
     "bench:compare": "deno run --no-check -A bench/compare-run.ts",

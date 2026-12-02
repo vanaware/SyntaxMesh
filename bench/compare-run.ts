@@ -59,40 +59,46 @@ async function main(): Promise<number> {
   const threshold = Number(Deno.env.get("BENCH_THRESHOLD_PCT",) ?? "20",);
   const regressions = detectRegressions(baseline, current, threshold,);
 
-  const baseMap = new Map(baseline.map((b,) => [b.name, b.avg,]),);
+  const baseMap = new Map(baseline.map((b,) => [b.name, b,]),);
   console.log(`\nbench:compare (limiar ${threshold}%)`,);
   console.log("bench                       baseline      atual       delta",);
   for (const cur of current) {
     const base = baseMap.get(cur.name,);
-    if (base === undefined) {
+    if (!base) {
       console.log(`${cur.name.padEnd(26,)} —             ${fmtNs(cur.avg,)}`,);
       continue;
     }
-    const pct = ((cur.avg - base) / base) * 100;
+    const pct = ((cur.avg - base.avg) / base.avg) * 100;
     const sign = pct >= 0 ? "+" : "";
+    // Anota os benches cujo limiar foi elevado acima do global por ruído
+    // demonstrado — ficam informativos até esse nível, não falsos FAIL.
+    const eff = Math.max(threshold, base.noisePct ?? 0,);
+    const note = eff > threshold ? `  (ruído ${base.noisePct}%)` : "";
     console.log(
-      `${cur.name.padEnd(26,)} ${fmtNs(base,).padEnd(13,)} ${
+      `${cur.name.padEnd(26,)} ${fmtNs(base.avg,).padEnd(13,)} ${
         fmtNs(cur.avg,).padEnd(11,)
-      } ${sign}${pct.toFixed(1,)}%`,
+      } ${sign}${pct.toFixed(1,)}%${note}`,
     );
   }
 
   if (regressions.length > 0) {
     console.error(
-      `\nFAIL: ${regressions.length} regressão(ões) > ${threshold}%:`,
+      `\nFAIL: ${regressions.length} regressão(ões) acima do limiar:`,
     );
     for (const reg of regressions) {
       const sign = reg.pct >= 0 ? "+" : "";
       console.error(
         `  - ${reg.name}: ${fmtNs(reg.baselineAvg,)} → ${
           fmtNs(reg.currentAvg,)
-        } (${sign}${reg.pct.toFixed(1,)}%)`,
+        } (${sign}${reg.pct.toFixed(1,)}%, limiar ${
+          reg.effectiveThreshold.toFixed(0,)
+        }%)`,
       );
     }
     return 1;
   }
   console.log(
-    `\nOK: sem regressões > ${threshold}% (${current.length} benches)`,
+    `\nOK: sem regressões acima do limiar (${current.length} benches)`,
   );
   return 0;
 }

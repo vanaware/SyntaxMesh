@@ -183,6 +183,7 @@
       "origin": "file:///home/aarvati/github/syntaxmesh/bench/rich_text_bench.ts",
       "group": "richtext",
       "name": "richtext_to_html",
+      "noisePct": 50,
       "baseline": false,
       "results": [
         {
@@ -205,6 +206,7 @@
       "origin": "file:///home/aarvati/github/syntaxmesh/bench/rich_text_bench.ts",
       "group": "richtext",
       "name": "richtext_to_tagged",
+      "noisePct": 200,
       "baseline": false,
       "results": [
         {

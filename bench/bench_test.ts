@@ -72,3 +72,75 @@ describe("bench regression gate (26.11.9)", () => {
     assertEquals(detectRegressions(baseline, fast, 20,), [],);
   });
 });
+
+describe("bench noise-aware gate (gate-hygiene)", () => {
+  const baseline: BenchMeasurement[] = [
+    { name: "stable", avg: 1000, },
+    { name: "noisy", avg: 300, noisePct: 60, },
+  ];
+
+  it("eleva o limiar pelo ruído demonstrado (falso-positivo evitado)", () => {
+    // +50% num bench com ruído de 60% está DENTRO do ruído → não falha.
+    const current: BenchMeasurement[] = [
+      { name: "stable", avg: 1000, },
+      { name: "noisy", avg: 450, },
+    ];
+    assertEquals(detectRegressions(baseline, current, 20,), [],);
+  });
+
+  it("falha regressão real acima do ruído do bench", () => {
+    // +133% > ruído de 60% → regressão reportada com limiar efectivo 60.
+    const current: BenchMeasurement[] = [
+      { name: "stable", avg: 1000, },
+      { name: "noisy", avg: 700, },
+    ];
+    const regs = detectRegressions(baseline, current, 20,);
+    assertEquals(regs.length, 1,);
+    assertEquals(regs[0]!.name, "noisy",);
+    assertEquals(regs[0]!.effectiveThreshold, 60,);
+  });
+
+  it("bench estável sem noisePct mantém o limiar global", () => {
+    // +30% > 20% num bench sem ruído declarado → falha.
+    const current: BenchMeasurement[] = [
+      { name: "stable", avg: 1300, },
+      { name: "noisy", avg: 300, },
+    ];
+    const regs = detectRegressions(baseline, current, 20,);
+    assertEquals(regs.length, 1,);
+    assertEquals(regs[0]!.name, "stable",);
+    assertEquals(regs[0]!.effectiveThreshold, 20,);
+  });
+
+  it("extractMeasurements lê noisePct quando presente", () => {
+    const json: DenoBenchJson = {
+      version: 1,
+      benches: [
+        {
+          name: "a",
+          noisePct: 50,
+          results: [{ ok: { avg: 100, n: 5, }, },],
+        },
+        { name: "b", results: [{ ok: { avg: 200, n: 5, }, },], },
+      ],
+    };
+    const m = extractMeasurements(json,);
+    assertEquals(m[0]!.noisePct, 50,);
+    assertEquals(m[1]!.noisePct, undefined,);
+  });
+
+  it("baseline commitado só afrouxa os benches µs ruidosos conhecidos", async () => {
+    const url = new URL("./baseline.json", import.meta.url,);
+    const json = JSON.parse(await Deno.readTextFile(url,),) as DenoBenchJson;
+    const loosened = extractMeasurements(json,)
+      .filter((b,) => (b.noisePct ?? 0) > 0)
+      .map((b,) => b.name);
+    // Nenhum bench temporal (schedule/query/parse/report/lsp/gantt) deve
+    // ter limiar elevado: o ruído elevado é exclusividade dos µs-benches.
+    assertEquals(
+      loosened.every((n,) => n.startsWith("richtext",)),
+      true,
+      `esperava apenas richtext_* afrouxados, veio ${loosened.join(", ",)}`,
+    );
+  });
+});
